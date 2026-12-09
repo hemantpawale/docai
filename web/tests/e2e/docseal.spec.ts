@@ -48,7 +48,7 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
           expect(headerHeight, `Top bar exceeded 56px on ${route}`).toBeLessThanOrEqual(56);
         }
         if (width < 768 && route === "/documents") {
-          await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
+          await expect(page.getByLabel("Workspace tools")).toBeVisible();
         }
       }
     }
@@ -67,7 +67,7 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
 
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto("/documents");
-    await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Upload Document to Start/i })).toBeVisible();
 
     // 1. Upload 2-page PDF -> opens inline Workspace
     const fileInput = page.locator('input[type="file"]').first();
@@ -144,19 +144,18 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await expect(page.getByText("Cryptographic Seal Ready")).toBeVisible();
     await page.getByRole("button", { name: "Close", exact: true }).click();
 
-    // 7. Close -> Reload -> Reopen -> Verify 2 items persisted
+    // 7. Close -> Reload -> Reopen via Recent Docs -> Verify 4 items persisted
     await page.getByRole("button", { name: "Close Workspace" }).first().click();
     await page.reload();
-    const desktopTable = page.locator("table");
-    await expect(desktopTable.getByText("e2e-contract", { exact: true }).first()).toBeVisible({ timeout: 15000 });
-    await desktopTable.getByRole("button", { name: "Edit e2e-contract" }).first().click();
-    await expect(page.getByText(/Placed Items \(4\)/)).toBeVisible();
+    await page.getByRole("button", { name: "e2e-contract" }).first().click();
+    await expect(page.getByText(/Placed Items \(4\)/)).toBeVisible({ timeout: 15000 });
     await page.getByRole("button", { name: "Close Workspace" }).first().click();
 
-    // 8. Move to Trash via More menu -> Trash (via User menu) -> Restore -> Move to Trash -> Empty Trash
-    await desktopTable.getByRole("button", { name: /More actions for e2e-contract/i }).first().click();
-    await desktopTable.getByRole("button", { name: "Move to Trash" }).first().click();
+    // 8. Move to Trash via Recent Documents drawer -> Trash (via User menu) -> Restore -> Move to Trash -> Empty Trash
+    await page.getByRole("button", { name: "Recent Documents" }).click();
+    await page.getByTitle("Move to Trash").first().click();
     await expect(page.getByText("Moved to Trash")).toBeVisible();
+    await page.locator("div.fixed.inset-0.z-50").click({ position: { x: 600, y: 300 } });
 
     await page.getByRole("button", { name: "User menu" }).click();
     await page.getByRole("link", { name: "Trash" }).click();
@@ -167,9 +166,10 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
 
     await page.getByRole("link", { name: "Documents" }).first().click();
     await page.waitForURL("**/documents");
-    await desktopTable.getByRole("button", { name: /More actions for e2e-contract/i }).first().click();
-    await desktopTable.getByRole("button", { name: "Move to Trash" }).first().click();
+    await page.getByRole("button", { name: "Recent Documents" }).click();
+    await page.getByTitle("Move to Trash").first().click();
     await expect(page.getByText("Moved to Trash")).toBeVisible();
+    await page.locator("div.fixed.inset-0.z-50").click({ position: { x: 600, y: 300 } });
 
     await page.getByRole("button", { name: "User menu" }).click();
     await page.getByRole("link", { name: "Trash" }).click();
@@ -186,7 +186,8 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
   }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.goto("/documents");
-    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeHidden();
+    await expect(page.getByLabel("Workspace tools")).toBeVisible();
 
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.setInputFiles({
@@ -213,13 +214,13 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await expect(page.getByRole("heading", { name: /Items on this page/i })).toBeVisible();
     await page.getByRole("button", { name: "Close items list" }).click();
 
-    // Close Workspace -> app bottom nav returns
+    // Close Workspace -> returns to Upload Document dropzone inside Workspace
     await page.getByRole("button", { name: "Close Workspace" }).click();
-    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Upload Document to Start/i })).toBeVisible();
 
-    // Clean up mobile-doc
-    await page.getByRole("button", { name: /More actions for mobile-doc/i }).first().click();
-    await page.getByRole("button", { name: "Move to Trash" }).first().click();
+    // Clean up mobile-doc via Recent Documents drawer
+    await page.getByRole("button", { name: "Recent Documents" }).click();
+    await page.getByTitle("Move to Trash").first().click();
   });
 
   test("SignuDoc integration: Send Signing Links -> accountless /sign/[token] -> /verify sealed PDF", async ({

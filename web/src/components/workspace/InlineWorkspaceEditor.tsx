@@ -8,6 +8,8 @@ import {
   Check,
   Copy,
   Download,
+  FileText,
+  FolderOpen,
   Italic,
   Layers,
   Loader2,
@@ -28,6 +30,7 @@ import {
   Type,
   Undo2,
   Upload,
+  UploadCloud,
   X,
   ZoomIn,
   ZoomOut,
@@ -35,6 +38,7 @@ import {
 import { apiRequest, toSameOriginAssetUrl, uploadWithProgress } from "@/lib/api";
 import { clampNorm, normToPixelBox, type EditorElement } from "@/lib/coordinates";
 import { useEditorStore } from "@/stores/editor-store";
+import { useAuthStore } from "@/stores/auth-store";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { useToast } from "@/components/providers";
 import {
@@ -123,21 +127,36 @@ function PdfPageCanvas({
   );
 }
 
+export interface RecentDocSummary {
+  id: string;
+  title: string;
+  page_count: number;
+  status: string;
+  updated_at: string;
+}
+
 export function InlineWorkspaceEditor({
   documentId,
+  recentDocs = [],
   onClose,
   onSwitchDocument,
+  onTrashDocument,
   onDocumentChanged,
 }: {
-  documentId: string;
+  documentId: string | null;
+  recentDocs?: RecentDocSummary[];
   onClose: () => void;
   onSwitchDocument?: (newDocId: string) => void;
+  onTrashDocument?: (docId: string) => void;
   onDocumentChanged?: () => void;
 }) {
   const { pushToast } = useToast();
   const store = useEditorStore();
   const quickUploadRef = useRef<HTMLInputElement | null>(null);
   const [quickUploading, setQuickUploading] = useState(false);
+  const [uploadPct, setUploadPct] = useState(0);
+  const [centerDragging, setCenterDragging] = useState(false);
+  const [showDocsDrawer, setShowDocsDrawer] = useState(false);
 
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [pdfJsDoc, setPdfJsDoc] = useState<any | null>(null);
@@ -192,12 +211,21 @@ export function InlineWorkspaceEditor({
   }, [loading]);
 
   const loadDocument = useCallback(async () => {
-    setLoading(true);
     setError(null);
     setSessionUsedSignatures([]);
     setSessionUsedStamps([]);
     setPendingPlacement(null);
     setReplacingElementId(null);
+    if (!documentId) {
+      setDoc(null);
+      setPdfJsDoc(null);
+      setTitleDraft("");
+      setExportTitle("");
+      store.initDocument("", 1, []);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
       const detail = await apiRequest<DocumentDetail>(`/documents/${documentId}`);
       setDoc(detail);
@@ -652,13 +680,17 @@ export function InlineWorkspaceEditor({
   const handleQuickUploadInWorkspace = async (file: File | undefined) => {
     if (!file) return;
     setQuickUploading(true);
+    setUploadPct(10);
     try {
+      if (!useAuthStore.getState().user) {
+        await useAuthStore.getState().ensureGuestSession();
+      }
       const fd = new FormData();
       fd.append("files", file);
       const res = await uploadWithProgress<{ documents: Array<{ id: string; title: string }> }>(
         "/documents/upload",
         fd,
-        () => {}
+        (pct) => setUploadPct(Math.max(10, pct))
       );
       const newDoc = res.documents?.[0];
       if (newDoc?.id && onSwitchDocument) {
@@ -671,18 +703,25 @@ export function InlineWorkspaceEditor({
       pushToast(err instanceof Error ? err.message : "Upload failed", "error");
     } finally {
       setQuickUploading(false);
+      setUploadPct(0);
     }
   };
 
-  if (loading || !doc) {
+  if (loading) {
     return (
       <Card className="p-8 text-center">
-        <p className="text-sm text-[var(--text-secondary)]">{error || "Opening workspace..."}</p>
-        {error && (
-          <Button size="sm" className="mt-3" onClick={onClose}>
-            Back to Documents
-          </Button>
-        )}
+        <p className="text-sm text-[var(--text-secondary)]">Opening workspace...</p>
+      </Card>
+    );
+  }
+
+  if (error && documentId) {
+    return (
+      <Card className="p-8 text-center space-y-3">
+        <p className="text-sm text-[#DC2626]">{error}</p>
+        <Button size="sm" onClick={onClose}>
+          Return to Workspace
+        </Button>
       </Card>
     );
   }
@@ -693,11 +732,12 @@ export function InlineWorkspaceEditor({
     : null;
 
   const toolbarItems = [
-    { icon: MousePointer2, label: "Select", active: store.activeTool === "select", onClick: () => store.setActiveTool("select") },
-    { icon: Type, label: "Text", onClick: () => placeTextLayer("text") },
+    { icon: MousePointer2, label: "Select", disabled: !doc, active: store.activeTool === "select", onClick: () => store.setActiveTool("select") },
+    { icon: Type, label: "Text", disabled: !doc, onClick: () => placeTextLayer("text") },
     {
       icon: PenTool,
       label: "Signature",
+      disabled: !doc,
       onClick: () => {
         setReplacingElementId(null);
         setShowSigModal(true);
@@ -706,76 +746,99 @@ export function InlineWorkspaceEditor({
     {
       icon: Stamp,
       label: "Stamp",
+      disabled: !doc,
       onClick: () => {
         setReplacingElementId(null);
         setShowStampModal(true);
       },
     },
-    { icon: Calendar, label: "Date", onClick: () => placeTextLayer("date") },
-    { icon: CaseSensitive, label: "Initials", onClick: () => placeTextLayer("initials") },
-    { icon: ZoomIn, label: "Zoom In", onClick: () => store.setZoom(Math.min(2.5, +(store.zoom + 0.15).toFixed(2))) },
-    { icon: ZoomOut, label: "Zoom Out", onClick: () => store.setZoom(Math.max(0.5, +(store.zoom - 0.15).toFixed(2))) },
-    { icon: Maximize2, label: "Fit Width", onClick: () => store.setZoom(1.0, "width") },
-    { icon: RotateCw, label: "Rotate", onClick: () => setPageRotOffset((r) => (r + 90) % 360) },
-    { icon: Undo2, label: "Undo", disabled: store.past.length === 0, onClick: () => store.undo() },
-    { icon: Redo2, label: "Redo", disabled: store.future.length === 0, onClick: () => store.redo() },
-    { icon: Trash2, label: "Delete", disabled: !selectedEl, onClick: () => store.deleteSelected() },
+    { icon: Calendar, label: "Date", disabled: !doc, onClick: () => placeTextLayer("date") },
+    { icon: CaseSensitive, label: "Initials", disabled: !doc, onClick: () => placeTextLayer("initials") },
+    { icon: ZoomIn, label: "Zoom In", disabled: !doc, onClick: () => store.setZoom(Math.min(2.5, +(store.zoom + 0.15).toFixed(2))) },
+    { icon: ZoomOut, label: "Zoom Out", disabled: !doc, onClick: () => store.setZoom(Math.max(0.5, +(store.zoom - 0.15).toFixed(2))) },
+    { icon: Maximize2, label: "Fit Width", disabled: !doc, onClick: () => store.setZoom(1.0, "width") },
+    { icon: RotateCw, label: "Rotate", disabled: !doc, onClick: () => setPageRotOffset((r) => (r + 90) % 360) },
+    { icon: Undo2, label: "Undo", disabled: !doc || store.past.length === 0, onClick: () => store.undo() },
+    { icon: Redo2, label: "Redo", disabled: !doc || store.future.length === 0, onClick: () => store.redo() },
+    { icon: Trash2, label: "Delete", disabled: !doc || !selectedEl, onClick: () => store.deleteSelected() },
   ];
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-3.5rem)] md:h-[calc(100vh-4.75rem)] md:rounded-xl md:border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-      {/* Top Workspace Bar: Close (X) at left, tap-to-rename title, Saved status, Save, Export */}
+    <div className="flex flex-col h-[calc(100dvh-3.5rem)] md:h-[calc(100vh-4.75rem)] md:rounded-xl md:border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden relative">
+      {/* Top Workspace Bar */}
       <div className="h-12 px-2 sm:px-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <button
-            type="button"
-            title="Close Workspace"
-            aria-label="Close Workspace"
-            onClick={onClose}
-            className="min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--bg-subtle)] shrink-0 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-          {renamingTitle ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                saveDocumentTitle();
-              }}
-              className="flex items-center gap-1"
-            >
-              <input
-                type="text"
-                autoFocus
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onBlur={saveDocumentTitle}
-                aria-label="Document title"
-                className="h-8 w-36 sm:w-56 rounded border border-[#4F46E5] bg-[var(--bg-surface)] px-2 text-xs font-semibold outline-none"
-              />
-            </form>
-          ) : (
+          {doc && (
             <button
               type="button"
-              onClick={() => {
-                setTitleDraft(doc.title);
-                setRenamingTitle(true);
-              }}
-              title="Tap to rename document"
-              className="font-semibold truncate max-w-[110px] sm:max-w-[260px] text-left hover:text-[#4F46E5] cursor-pointer"
+              title="Close Document"
+              aria-label="Close Workspace"
+              onClick={onClose}
+              className="min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--bg-subtle)] shrink-0 cursor-pointer"
             >
-              {doc.title}
+              <X className="h-4 w-4" />
             </button>
           )}
-          <Badge variant={store.saveStatus === "saved" ? "success" : "warning"}>
-            {store.saveStatus === "saving"
-              ? "Saving..."
-              : store.saveStatus === "saved"
-              ? savedTimeLabel
-                ? `Saved ${savedTimeLabel}`
-                : "Saved"
-              : "Unsaved changes"}
-          </Badge>
+          {recentDocs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowDocsDrawer((v) => !v)}
+              title="Recent Documents"
+              aria-label="Recent Documents"
+              className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] inline-flex items-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] shrink-0 cursor-pointer"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-[#4F46E5]" />
+              <span className="hidden sm:inline">Docs ({recentDocs.length})</span>
+            </button>
+          )}
+          {doc ? (
+            <>
+              {renamingTitle ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveDocumentTitle();
+                  }}
+                  className="flex items-center gap-1"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onBlur={saveDocumentTitle}
+                    aria-label="Document title"
+                    className="h-8 w-36 sm:w-56 rounded border border-[#4F46E5] bg-[var(--bg-surface)] px-2 text-xs font-semibold outline-none"
+                  />
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(doc.title);
+                    setRenamingTitle(true);
+                  }}
+                  title="Tap to rename document"
+                  className="font-semibold truncate max-w-[110px] sm:max-w-[260px] text-left hover:text-[#4F46E5] cursor-pointer"
+                >
+                  {doc.title}
+                </button>
+              )}
+              <Badge variant={store.saveStatus === "saved" ? "success" : "warning"}>
+                {store.saveStatus === "saving"
+                  ? "Saving..."
+                  : store.saveStatus === "saved"
+                  ? savedTimeLabel
+                    ? `Saved ${savedTimeLabel}`
+                    : "Saved"
+                  : "Unsaved changes"}
+              </Badge>
+            </>
+          ) : (
+            <span className="font-semibold text-[var(--text-secondary)] truncate">
+              Upload a PDF, Word, or image to start
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -790,35 +853,37 @@ export function InlineWorkspaceEditor({
             }}
           />
           <Button
-            variant="outline"
+            variant={doc ? "outline" : "primary"}
             size="sm"
             disabled={quickUploading}
             onClick={() => quickUploadRef.current?.click()}
             aria-label="Upload Document"
-            title="Upload New Document"
+            title="Upload Document"
             className="h-8 px-2.5"
           >
             {quickUploading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4F46E5]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Upload className="h-3.5 w-3.5 text-[#4F46E5]" />
+              <Upload className="h-3.5 w-3.5" />
             )}
-            <span className="hidden sm:inline">{quickUploading ? "Uploading..." : "Upload"}</span>
+            <span>{quickUploading ? `${uploadPct}%` : "Upload"}</span>
           </Button>
           <Button
             variant="outline"
             size="sm"
+            disabled={!doc}
             onClick={() => persistElements()}
             aria-label="Save (Ctrl+S)"
             title="Save Draft (Ctrl+S)"
             className="h-8 px-2.5"
           >
             <Save className="h-3.5 w-3.5" />
-            <span>Save</span>
+            <span className="hidden sm:inline">Save</span>
           </Button>
           <Button
             variant="outline"
             size="sm"
+            disabled={!doc}
             onClick={() => persistElements({ finalSigned: true })}
             aria-label="Mark as Signed"
             title="Mark as Signed"
@@ -830,6 +895,7 @@ export function InlineWorkspaceEditor({
           <Button
             variant="outline"
             size="sm"
+            disabled={!doc}
             onClick={() => {
               setSentLinks([]);
               setShowSendModal(true);
@@ -843,7 +909,9 @@ export function InlineWorkspaceEditor({
           </Button>
           <Button
             size="sm"
+            disabled={!doc}
             onClick={() => {
+              if (!doc) return;
               setExportTitle(doc.title);
               setShowExportModal(true);
             }}
@@ -852,7 +920,7 @@ export function InlineWorkspaceEditor({
             className="h-8 px-2.5"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Export</span>
+            <span className="hidden sm:inline">Export</span>
           </Button>
           <button
             type="button"
@@ -933,7 +1001,78 @@ export function InlineWorkspaceEditor({
           }}
           className="flex-1 min-w-0 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-6 pb-24 md:pb-6 space-y-5"
         >
-          {doc.pages.map((p) => {
+          {!doc ? (
+            <div className="w-full max-w-lg mx-auto my-auto py-8 px-2">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setCenterDragging(true);
+                }}
+                onDragLeave={() => setCenterDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setCenterDragging(false);
+                  handleQuickUploadInWorkspace(e.dataTransfer.files?.[0]);
+                }}
+                onClick={() => !quickUploading && quickUploadRef.current?.click()}
+                className={`rounded-2xl border-2 border-dashed bg-[var(--bg-surface)] p-8 sm:p-10 text-center flex flex-col items-center gap-3 cursor-pointer transition-colors shadow-sm ${
+                  centerDragging ? "border-[#4F46E5] bg-[var(--accent-soft)]" : "border-[var(--border-subtle)] hover:border-[#4F46E5]"
+                }`}
+              >
+                <div className="h-12 w-12 rounded-2xl bg-[#4F46E5]/10 text-[#4F46E5] flex items-center justify-center">
+                  {quickUploading ? (
+                    <Loader2 className="h-6 w-6 animate-spin" />
+                  ) : (
+                    <UploadCloud className="h-6 w-6" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold">
+                    {quickUploading ? `Uploading document (${uploadPct}%)...` : "Upload Document to Start"}
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Drop PDF, DOCX, DOC, JPG, PNG, WEBP, or TIFF here — then add text, signatures & stamps
+                  </p>
+                </div>
+                {quickUploading ? (
+                  <div className="w-full max-w-xs h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                    <div className="h-full bg-[#4F46E5] transition-all" style={{ width: `${uploadPct}%` }} />
+                  </div>
+                ) : (
+                  <Button size="sm" type="button">
+                    <Upload className="h-4 w-4" /> Choose File
+                  </Button>
+                )}
+              </div>
+
+              {recentDocs.length > 0 && (
+                <div className="mt-5 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] text-center">
+                    Or reopen a recent document
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {recentDocs.slice(0, 6).map((rd) => (
+                      <button
+                        key={rd.id}
+                        type="button"
+                        onClick={() => onSwitchDocument?.(rd.id)}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#4F46E5] p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="h-4 w-4 text-[#4F46E5] shrink-0" />
+                          <span className="text-xs font-semibold truncate">{rd.title}</span>
+                        </div>
+                        <Badge variant={rd.status === "signed" || rd.status === "exported" ? "success" : "indigo"}>
+                          {rd.status}
+                        </Badge>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            doc.pages.map((p) => {
             const maxFitW = Math.max(240, viewerWidth - 28);
             const baseW = Math.min(maxFitW, 760, p.width_pt * 1.12);
             const pageW = Math.round(baseW * store.zoom);
@@ -1159,7 +1298,8 @@ export function InlineWorkspaceEditor({
                 })}
               </div>
             );
-          })}
+          })
+          )}
         </div>
 
         {/* Right Collapsible Panel: Page Thumbnails & Placed Items */}
@@ -1275,7 +1415,7 @@ export function InlineWorkspaceEditor({
                     className="w-full accent-[#4F46E5]"
                   />
                 </div>
-                {doc.pages.length > 1 && (
+                {doc && doc.pages.length > 1 && (
                   <Button
                     size="sm"
                     className="w-full"
@@ -1332,10 +1472,10 @@ export function InlineWorkspaceEditor({
             {/* Page Thumbnails */}
             <div className="space-y-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Pages ({doc.pages.length})
+                Pages ({doc?.pages.length || 0})
               </p>
               <div className="grid grid-cols-2 gap-2">
-                {doc.pages.map((p) => (
+                {(doc?.pages || []).map((p) => (
                   <button
                     key={p.page_index}
                     type="button"
@@ -1535,7 +1675,7 @@ export function InlineWorkspaceEditor({
             {exporting && (
               <div className="space-y-1.5 rounded-lg bg-[#4F46E5]/5 border border-[#4F46E5]/30 p-3">
                 <p className="text-xs font-semibold text-[#4F46E5]">
-                  Flattening {doc.page_count} page(s) into PDF...
+                  Flattening {doc?.page_count || 1} page(s) into PDF...
                 </p>
                 <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
                   <div className="h-full w-2/3 bg-[#4F46E5] rounded-full animate-pulse" />
@@ -1703,6 +1843,62 @@ export function InlineWorkspaceEditor({
               </form>
             )}
           </Card>
+        </div>
+      )}
+      {/* Recent Documents Drawer inside Workspace */}
+      {showDocsDrawer && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex justify-start"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowDocsDrawer(false);
+          }}
+        >
+          <div className="w-80 max-w-[90vw] h-full bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] p-4 flex flex-col gap-3 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold flex items-center gap-1.5">
+                <FolderOpen className="h-4 w-4 text-[#4F46E5]" /> Documents ({recentDocs.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowDocsDrawer(false)}
+                className="p-1 rounded hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-2">
+              {recentDocs.map((rd) => (
+                <div
+                  key={rd.id}
+                  onClick={() => {
+                    onSwitchDocument?.(rd.id);
+                    setShowDocsDrawer(false);
+                  }}
+                  className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 cursor-pointer ${
+                    rd.id === documentId ? "border-[#4F46E5] bg-[var(--accent-soft)]" : "border-[var(--border-subtle)] hover:border-[#4F46E5]"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold truncate">{rd.title}</p>
+                    <p className="text-[11px] text-[var(--text-muted)]">{rd.page_count}p · {rd.status}</p>
+                  </div>
+                  {onTrashDocument && (
+                    <button
+                      type="button"
+                      title="Move to Trash"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTrashDocument(rd.id);
+                      }}
+                      className="p-1.5 rounded text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
