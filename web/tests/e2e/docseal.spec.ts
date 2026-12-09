@@ -38,16 +38,16 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
 
     for (const width of VIEWPORTS) {
       await page.setViewportSize({ width, height: 800 });
-      for (const route of ["/documents", "/signatures", "/stamps", "/trash", "/login"]) {
+      for (const route of ["/documents", "/verify", "/login"]) {
         await page.goto(route);
         await page.waitForLoadState("networkidle");
         const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         expect(hasOverflow, `Horizontal overflow at ${width}px on ${route}`).toBe(false);
-        if (route !== "/login") {
+        if (route !== "/login" && route !== "/verify") {
           const headerHeight = await page.locator("header").first().evaluate((el) => el.getBoundingClientRect().height);
           expect(headerHeight, `Top bar exceeded 56px on ${route}`).toBeLessThanOrEqual(56);
         }
-        if (width < 768 && route !== "/login") {
+        if (width < 768 && route === "/documents") {
           await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
         }
       }
@@ -113,6 +113,17 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await page.getByRole("button", { name: "Undo" }).first().click();
     await expect(placedItems).toHaveCount(2);
 
+    // Verify Upload Document button is available inside the single Workspace screen
+    await expect(page.getByRole("button", { name: "Upload Document" })).toBeVisible();
+
+    // Add Text with Bold + Italic + Apply to All Pages on 2-page PDF
+    await page.getByRole("button", { name: "Text", exact: true }).first().click();
+    await expect(placedItems).toHaveCount(3);
+    await page.getByRole("button", { name: "Toggle bold" }).click();
+    await page.getByRole("button", { name: "Toggle italic" }).click();
+    await page.getByRole("button", { name: "Apply to all pages" }).click();
+    await expect(placedItems).toHaveCount(4);
+
     // 6. Save & Export %PDF-
     const savePromise = page.waitForResponse(
       (r) => r.url().includes("/elements") && r.request().method() === "PUT"
@@ -139,15 +150,16 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     const desktopTable = page.locator("table");
     await expect(desktopTable.getByText("e2e-contract", { exact: true }).first()).toBeVisible({ timeout: 15000 });
     await desktopTable.getByRole("button", { name: "Edit e2e-contract" }).first().click();
-    await expect(page.getByText(/Placed Items \(2\)/)).toBeVisible();
+    await expect(page.getByText(/Placed Items \(4\)/)).toBeVisible();
     await page.getByRole("button", { name: "Close Workspace" }).first().click();
 
-    // 8. Move to Trash via More menu -> Trash -> Restore -> Move to Trash -> Empty Trash
+    // 8. Move to Trash via More menu -> Trash (via User menu) -> Restore -> Move to Trash -> Empty Trash
     await desktopTable.getByRole("button", { name: /More actions for e2e-contract/i }).first().click();
     await desktopTable.getByRole("button", { name: "Move to Trash" }).first().click();
     await expect(page.getByText("Moved to Trash")).toBeVisible();
 
-    await page.getByRole("link", { name: "Trash" }).first().click();
+    await page.getByRole("button", { name: "User menu" }).click();
+    await page.getByRole("link", { name: "Trash" }).click();
     await page.waitForURL("**/trash");
     await expect(page.getByText("30d left").first()).toBeVisible();
     await page.getByRole("button", { name: /Restore /i }).first().click();
@@ -159,7 +171,8 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await desktopTable.getByRole("button", { name: "Move to Trash" }).first().click();
     await expect(page.getByText("Moved to Trash")).toBeVisible();
 
-    await page.getByRole("link", { name: "Trash" }).first().click();
+    await page.getByRole("button", { name: "User menu" }).click();
+    await page.getByRole("link", { name: "Trash" }).click();
     await page.waitForURL("**/trash");
     await page.getByRole("button", { name: "Empty Trash" }).first().click();
     await page.getByRole("button", { name: "Empty Trash" }).last().click();

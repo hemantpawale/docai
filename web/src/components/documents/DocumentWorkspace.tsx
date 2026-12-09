@@ -303,6 +303,10 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
           setActiveDocId(null);
           refetch();
         }}
+        onSwitchDocument={(newId) => {
+          setActiveDocId(newId);
+          refetch();
+        }}
         onDocumentChanged={() => refetch()}
       />
     );

@@ -366,13 +366,24 @@ def compose_final_pdf(
                     if not text_val:
                         continue
                     color = _hex_to_rgb_norm(str(payload.get("color") or "#0F172A"))
-                    font_size = float(payload.get("fontSizePt") or max(8.0, min(72.0, box_h * 0.62)))
+                    font_size = float(payload.get("font_size") or payload.get("fontSizePt") or max(8.0, min(72.0, box_h * 0.62)))
+                    is_bold = bool(payload.get("bold"))
+                    is_italic = bool(payload.get("italic"))
+                    font_name = (
+                        "hebi"
+                        if (is_bold and is_italic)
+                        else "hebo"
+                        if is_bold
+                        else "heit"
+                        if is_italic
+                        else "helv"
+                    )
                     x0 = rect.x0 + x_norm * page_w
                     y0 = rect.y0 + y_norm * page_h
                     box_rect = fitz.Rect(x0, y0, x0 + box_w, y0 + box_h)
                     # Draw vector text directly on page (selectable text!)
                     tw = fitz.TextWriter(page.rect)
-                    font = fitz.Font("helv")
+                    font = fitz.Font(font_name)
                     tw.append((x0 + 2.0, y0 + font_size), text_val, font=font, fontsize=font_size)
                     morph = None
                     if abs(rot) > 0.05:

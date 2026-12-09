@@ -8,9 +8,7 @@ import {
   LogIn,
   LogOut,
   Moon,
-  PenTool,
   ShieldCheck,
-  Stamp,
   Sun,
   Trash2,
   User,
@@ -23,9 +21,6 @@ import { DocSignLogo } from "@/components/layout/DocSignLogo";
 
 const NAV_ITEMS = [
   { href: "/documents", label: "Documents", icon: FileText },
-  { href: "/signatures", label: "Signatures", icon: PenTool },
-  { href: "/stamps", label: "Stamps", icon: Stamp },
-  { href: "/trash", label: "Trash", icon: Trash2 },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -122,6 +117,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </p>
                 </div>
                 <Link
+                  href="/trash"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-subtle)]"
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" /> Trash
+                </Link>
+                <Link
                   href="/verify"
                   onClick={() => setUserMenuOpen(false)}
                   className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-subtle)]"
@@ -183,33 +185,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </main>
 
-      {/* Mobile Bottom App Navigation (< 768px) — hidden while Workspace is open */}
+      {/* Mobile Bottom Bar (< 768px) only when outside Workspace */}
       {!workspaceOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 min-h-[60px] border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur grid grid-cols-4 items-center px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 min-h-[56px] border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur flex items-center justify-around px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
         >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = isNavActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                title={item.label}
-                aria-label={item.label}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-0.5 min-h-[44px] rounded-xl px-1 py-1 transition-colors",
-                  active
-                    ? "bg-[#4F46E5] text-white font-bold shadow-xs"
-                    : "text-[var(--text-secondary)] font-medium hover:bg-[var(--bg-subtle)]"
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
-              </Link>
-            );
-          })}
+          <Link
+            href="/documents"
+            className={cn(
+              "flex items-center gap-1.5 min-h-[44px] rounded-xl px-4 py-1 text-xs transition-colors",
+              isNavActive("/documents")
+                ? "bg-[#4F46E5] text-white font-bold shadow-xs"
+                : "text-[var(--text-secondary)] font-medium"
+            )}
+          >
+            <FileText className="h-4 w-4 shrink-0" />
+            <span>Documents</span>
+          </Link>
+          <Link
+            href="/verify"
+            className={cn(
+              "flex items-center gap-1.5 min-h-[44px] rounded-xl px-4 py-1 text-xs transition-colors",
+              isNavActive("/verify")
+                ? "bg-[#4F46E5] text-white font-bold shadow-xs"
+                : "text-[var(--text-secondary)] font-medium"
+            )}
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            <span>Verify</span>
+          </Link>
         </nav>
       )}
     </div>

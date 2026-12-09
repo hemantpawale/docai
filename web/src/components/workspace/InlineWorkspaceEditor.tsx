@@ -2,12 +2,15 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Bold,
   Calendar,
   CaseSensitive,
   Check,
   Copy,
   Download,
+  Italic,
   Layers,
+  Loader2,
   Maximize2,
   MousePointer2,
   PanelRightClose,
@@ -24,11 +27,12 @@ import {
   Trash2,
   Type,
   Undo2,
+  Upload,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { apiRequest, toSameOriginAssetUrl } from "@/lib/api";
+import { apiRequest, toSameOriginAssetUrl, uploadWithProgress } from "@/lib/api";
 import { clampNorm, normToPixelBox, type EditorElement } from "@/lib/coordinates";
 import { useEditorStore } from "@/stores/editor-store";
 import { Badge, Button, Card } from "@/components/ui/primitives";
@@ -122,14 +126,18 @@ function PdfPageCanvas({
 export function InlineWorkspaceEditor({
   documentId,
   onClose,
+  onSwitchDocument,
   onDocumentChanged,
 }: {
   documentId: string;
   onClose: () => void;
+  onSwitchDocument?: (newDocId: string) => void;
   onDocumentChanged?: () => void;
 }) {
   const { pushToast } = useToast();
   const store = useEditorStore();
+  const quickUploadRef = useRef<HTMLInputElement | null>(null);
+  const [quickUploading, setQuickUploading] = useState(false);
 
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [pdfJsDoc, setPdfJsDoc] = useState<any | null>(null);
@@ -641,6 +649,31 @@ export function InlineWorkspaceEditor({
     }
   };
 
+  const handleQuickUploadInWorkspace = async (file: File | undefined) => {
+    if (!file) return;
+    setQuickUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("files", file);
+      const res = await uploadWithProgress<{ documents: Array<{ id: string; title: string }> }>(
+        "/documents/upload",
+        fd,
+        () => {}
+      );
+      const newDoc = res.documents?.[0];
+      if (newDoc?.id && onSwitchDocument) {
+        pushToast(`Opened ${file.name}`, "success");
+        onSwitchDocument(newDoc.id);
+      } else {
+        onDocumentChanged?.();
+      }
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Upload failed", "error");
+    } finally {
+      setQuickUploading(false);
+    }
+  };
+
   if (loading || !doc) {
     return (
       <Card className="p-8 text-center">
@@ -746,6 +779,32 @@ export function InlineWorkspaceEditor({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <input
+            ref={quickUploadRef}
+            type="file"
+            accept=".pdf,.docx,.doc,.jpg,.jpeg,.png,.webp,.tif,.tiff"
+            className="hidden"
+            onChange={(e) => {
+              handleQuickUploadInWorkspace(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={quickUploading}
+            onClick={() => quickUploadRef.current?.click()}
+            aria-label="Upload Document"
+            title="Upload New Document"
+            className="h-8 px-2.5"
+          >
+            {quickUploading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4F46E5]" />
+            ) : (
+              <Upload className="h-3.5 w-3.5 text-[#4F46E5]" />
+            )}
+            <span className="hidden sm:inline">{quickUploading ? "Uploading..." : "Upload"}</span>
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -966,8 +1025,13 @@ export function InlineWorkspaceEditor({
                             store.updateElement(el.id, { payload: { ...el.payload, text: e.target.value } }, true)
                           }
                           onClick={(e) => e.stopPropagation()}
-                          style={{ color: String(el.payload?.color || "#0F172A"), fontSize: `${Math.max(11, Math.round(14 * store.zoom))}px` }}
-                          className="w-full h-full bg-transparent px-1 font-medium outline-none"
+                          style={{
+                            color: String(el.payload?.color || "#0F172A"),
+                            fontWeight: el.payload?.bold ? 700 : 500,
+                            fontStyle: el.payload?.italic ? "italic" : "normal",
+                            fontSize: `${Math.max(10, Math.round((Number(el.payload?.font_size) || 15) * store.zoom))}px`,
+                          }}
+                          className="w-full h-full bg-transparent px-1 outline-none"
                         />
                       )}
 
@@ -989,6 +1053,50 @@ export function InlineWorkspaceEditor({
                                 className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center text-[#4F46E5] cursor-pointer"
                               >
                                 <RefreshCw className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {(el.element_type === "text" || el.element_type === "date" || el.element_type === "initials") && (
+                              <>
+                                <button
+                                  type="button"
+                                  title="Bold"
+                                  aria-label="Toggle bold"
+                                  onClick={() =>
+                                    store.updateElement(el.id, { payload: { ...el.payload, bold: !el.payload?.bold } }, true)
+                                  }
+                                  className={`min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg flex items-center justify-center cursor-pointer ${
+                                    el.payload?.bold ? "bg-[#4F46E5] text-white" : "hover:bg-[var(--bg-subtle)]"
+                                  }`}
+                                >
+                                  <Bold className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Italic"
+                                  aria-label="Toggle italic"
+                                  onClick={() =>
+                                    store.updateElement(el.id, { payload: { ...el.payload, italic: !el.payload?.italic } }, true)
+                                  }
+                                  className={`min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg flex items-center justify-center cursor-pointer ${
+                                    el.payload?.italic ? "bg-[#4F46E5] text-white" : "hover:bg-[var(--bg-subtle)]"
+                                  }`}
+                                >
+                                  <Italic className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
+                            {doc.pages.length > 1 && (
+                              <button
+                                type="button"
+                                title={`Apply to all ${doc.pages.length} pages`}
+                                aria-label="Apply to all pages"
+                                onClick={() => {
+                                  store.applyElementToAllPages(el.id, doc.pages.length);
+                                  pushToast(`Applied to all ${doc.pages.length} pages`, "success");
+                                }}
+                                className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center text-[#4F46E5] cursor-pointer"
+                              >
+                                <Layers className="h-3.5 w-3.5" />
                               </button>
                             )}
                             <button
@@ -1071,6 +1179,88 @@ export function InlineWorkspaceEditor({
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
+                {(selectedEl.element_type === "text" ||
+                  selectedEl.element_type === "date" ||
+                  selectedEl.element_type === "initials") && (
+                  <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          store.updateElement(
+                            selectedEl.id,
+                            { payload: { ...selectedEl.payload, bold: !selectedEl.payload?.bold } },
+                            true
+                          )
+                        }
+                        className={`h-7 px-2.5 rounded border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                          selectedEl.payload?.bold
+                            ? "bg-[#4F46E5] text-white border-[#4F46E5]"
+                            : "border-[var(--border-subtle)]"
+                        }`}
+                      >
+                        <Bold className="h-3 w-3" /> Bold
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          store.updateElement(
+                            selectedEl.id,
+                            { payload: { ...selectedEl.payload, italic: !selectedEl.payload?.italic } },
+                            true
+                          )
+                        }
+                        className={`h-7 px-2.5 rounded border text-xs italic flex items-center gap-1 cursor-pointer ${
+                          selectedEl.payload?.italic
+                            ? "bg-[#4F46E5] text-white border-[#4F46E5]"
+                            : "border-[var(--border-subtle)]"
+                        }`}
+                      >
+                        <Italic className="h-3 w-3" /> Italic
+                      </button>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-[var(--text-muted)] flex justify-between">
+                        <span>Font Size</span>
+                        <span>{Number(selectedEl.payload?.font_size) || 15}px</span>
+                      </label>
+                      <input
+                        type="range"
+                        min="10"
+                        max="36"
+                        value={Number(selectedEl.payload?.font_size) || 15}
+                        onChange={(e) =>
+                          store.updateElement(
+                            selectedEl.id,
+                            { payload: { ...selectedEl.payload, font_size: Number(e.target.value) } },
+                            true
+                          )
+                        }
+                        className="w-full accent-[#4F46E5]"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-[var(--text-muted)]">Color:</span>
+                      {["#0F172A", "#1D4ED8", "#DC2626", "#15803D"].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() =>
+                            store.updateElement(
+                              selectedEl.id,
+                              { payload: { ...selectedEl.payload, color: c } },
+                              true
+                            )
+                          }
+                          className={`h-5 w-5 rounded-full border-2 cursor-pointer ${
+                            (selectedEl.payload?.color || "#0F172A") === c ? "border-[#4F46E5] scale-110" : "border-transparent"
+                          }`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="text-[11px] text-[var(--text-muted)] flex justify-between">
                     <span>Rotation</span>
