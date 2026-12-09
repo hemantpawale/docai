@@ -22,8 +22,7 @@ import { useTheme } from "@/components/providers";
 import { Button } from "@/components/ui/primitives";
 
 const NAV_ITEMS = [
-  { href: "/upload", label: "Upload", icon: Upload },
-  { href: "/documents", label: "Documents", icon: FileText },
+  { href: "/documents", label: "Document", icon: FileText },
   { href: "/signatures", label: "Signatures", icon: PenTool },
   { href: "/stamps", label: "Stamps", icon: Stamp },
   { href: "/trash", label: "Trash", icon: Trash2 },
@@ -78,7 +77,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1" aria-label="Main navigation">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+          const active =
+            pathname === item.href ||
+            (item.href === "/documents" && (pathname === "/" || pathname === "/upload")) ||
+            pathname?.startsWith(`${item.href}/`);
           return (
             <Link
               key={item.href}
@@ -202,12 +204,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="Mobile navigation"
           className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-1 pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-5">
+          <div className="grid grid-cols-4">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active =
                 pathname === item.href ||
-                (item.href === "/upload" && pathname === "/") ||
+                (item.href === "/documents" && (pathname === "/" || pathname === "/upload")) ||
                 pathname?.startsWith(`${item.href}/`);
               return (
                 <Link

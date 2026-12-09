@@ -147,6 +147,7 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
   const [searchMatches, setSearchMatches] = useState<Array<{ page_index: number; boxes: Array<{ x_norm: number; y_norm: number; width_norm: number; height_norm: number }> }>>([]);
 
   const [showExportModal, setShowExportModal] = useState(false);
+  const [exportDocTitle, setExportDocTitle] = useState("");
   const [flattenedExport, setFlattenedExport] = useState(false);
   const [ackDsig, setAckDsig] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -509,6 +510,14 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
     if (!doc) return;
     setExporting(true);
     try {
+      const cleanTitle = exportDocTitle.trim();
+      if (cleanTitle && cleanTitle !== doc.title) {
+        await apiRequest(`/documents/${doc.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ title: cleanTitle }),
+        });
+        setDoc((prev) => (prev ? { ...prev, title: cleanTitle } : prev));
+      }
       await persistElements();
       const res = await apiRequest<{ download_url: string }>(`/documents/${doc.id}/export`, {
         method: "POST",
@@ -609,7 +618,7 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
           <Button variant="outline" size="sm" onClick={persistElements}>
             <Save className="h-4 w-4" /> <span className="hidden sm:inline">Save</span>
           </Button>
-          <Button size="sm" onClick={() => setShowExportModal(true)}>
+          <Button size="sm" onClick={() => { setExportDocTitle(doc.title); setShowExportModal(true); }}>
             <Download className="h-4 w-4" /> <span>Finalize & Export</span>
           </Button>
         </div>
@@ -1233,6 +1242,22 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
             <p className="text-xs text-[var(--text-secondary)]">
               Server-side PDF composition embeds verified transparent signatures/stamps while keeping vector content and selectable text intact.
             </p>
+            <div className="space-y-1">
+              <label htmlFor="export-doc-name" className="block text-xs font-semibold text-[var(--text-primary)]">
+                Document / Export Name
+              </label>
+              <input
+                id="export-doc-name"
+                type="text"
+                value={exportDocTitle}
+                onChange={(e) => setExportDocTitle(e.target.value)}
+                placeholder="Enter document name"
+                className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm"
+              />
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Downloads as <span className="font-medium">{(exportDocTitle.trim() || doc.title)}_signed.pdf</span>
+              </p>
+            </div>
             <label className="flex items-start gap-2.5 text-xs cursor-pointer">
               <input
                 type="checkbox"

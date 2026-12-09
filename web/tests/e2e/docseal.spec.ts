@@ -70,7 +70,7 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
     await page.getByRole("button", { name: /create account/i }).click();
 
     await page.waitForURL("**/documents");
-    await expect(page.getByRole("heading", { name: "My Documents" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Document", exact: true })).toBeVisible();
 
     // 2. Create typed signature via UI
     await page.goto("/signatures");
@@ -180,7 +180,7 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
     for (const w of [320, 375, 390, 768]) {
       await page.setViewportSize({ width: w, height: 800 });
       await page.goto("/documents");
-      await expect(page.getByRole("heading", { name: "My Documents" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Document", exact: true })).toBeVisible();
       const ov = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       expect(ov, `Overflow at ${w}px on /documents`).toBe(false);
     }
@@ -265,7 +265,7 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
     // Open / directly without signing in -> upload PDF -> auto-opens editor
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Upload Document" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Document", exact: true })).toBeVisible();
     await page.locator('input[type="file"]').setInputFiles(guestPdf);
     await page.waitForURL("**/editor/**");
     await expect(page.getByTestId("pdf-page-0")).toBeVisible();
@@ -285,14 +285,16 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
     await page.reload();
     await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
 
-    // Export final PDF
+    // Export final PDF with custom name
     await page.getByRole("button", { name: /finalize & export/i }).click();
+    await page.getByLabel(/document \/ export name/i).fill("Signed Contract Final");
     const [exportResp] = await Promise.all([
       page.waitForResponse((r) => r.url().includes("/export") && r.request().method() === "POST"),
       page.getByRole("button", { name: /download signed pdf/i }).click(),
     ]);
     expect(exportResp.status()).toBe(200);
     const expData = await exportResp.json();
+    expect(new URL(expData.download_url).searchParams.get("filename")).toBe("Signed Contract Final_signed.pdf");
     const pdfDl = await page.request.get(expData.download_url);
     expect((await pdfDl.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
 

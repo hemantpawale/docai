@@ -2,12 +2,12 @@
 
 import React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import UploadPage from "@/app/(app)/upload/page";
+import { DocumentWorkspace } from "@/components/documents/DocumentWorkspace";
 
 export default function HomePage() {
   return (
     <AppShell>
-      <UploadPage />
+      <DocumentWorkspace />
     </AppShell>
   );
 }

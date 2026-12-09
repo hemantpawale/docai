@@ -1,5 +1,5 @@
-const CACHE_NAME = "docseal-ai-shell-v1";
-const SHELL_URLS = ["/", "/login", "/manifest.json"];
+const CACHE_NAME = "docseal-ai-shell-v2";
+const SHELL_URLS = ["/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -20,8 +20,6 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/api/")) return;
-  event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
-  );
+  if (url.pathname.startsWith("/api/") || event.request.mode === "navigate") return;
+  event.respondWith(fetch(event.request));
 });
