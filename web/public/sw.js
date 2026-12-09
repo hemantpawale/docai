@@ -1,4 +1,4 @@
-const CACHE_NAME = "docseal-ai-shell-v2";
+const CACHE_NAME = "docsign-shell-v3";
 const SHELL_URLS = ["/manifest.json"];
 
 self.addEventListener("install", (event) => {

@@ -180,7 +180,7 @@ export default function SuperAdminPortalPage() {
                     size="sm"
                     variant="outline"
                     onClick={async () => {
-                      const reply = window.prompt("Admin response:", t.admin_response || "Resolved by DocSeal support.");
+                      const reply = window.prompt("Admin response:", t.admin_response || "Resolved by DocSign support.");
                       if (!reply) return;
                       await apiRequest(`/admin/tickets/${t.id}`, { method: "PATCH", body: JSON.stringify({ status: "resolved", admin_response: reply }) });
                       tickets.refetch();

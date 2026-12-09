@@ -1,11 +1,11 @@
-# DocSeal AI
+# DocSign
 
 Production-ready document signing and stamping platform with single-screen PDF workspace, automatic RGBA transparent background processing, session-only signature/stamp creation, and persistent PostgreSQL/S3 storage.
 
 ## Architecture Overview
 
 - **Web Frontend (`web/`)**: Next.js 15 (App Router, TypeScript), Tailwind CSS, React Query, Zustand, Lucide icons, PDF.js / server-rendered page previews, and Light/Dark theme support.
-  - **Single-Screen Workspace**: Upload, edit, sign, stamp, save, and export all run inside one workspace under a fixed 56px top navigation bar (`DS DocSeal AI`, `Documents`, `Signatures`, `Stamps`, `Trash`) and a `<768px` mobile bottom tab bar.
+  - **Single-Screen Workspace**: Upload, edit, sign, stamp, save, and export all run inside one workspace under a fixed 56px top navigation bar (`DocSign` logo, `Documents`, `Signatures`, `Stamps`, `Trash`) and a `<768px` mobile bottom tab bar.
   - **Session-Only Signatures & Stamps**: Signatures (`Draw`, `Type`, `Upload image`) and Stamps (`Presets`: `APPROVED`, `RECEIVED`, `PAID`, `CONFIDENTIAL`, `DRAFT`, plus custom text/shape and image upload) are processed via stateless transparent RGBA PNG extraction and stored only in memory for the active editing session—never saved to a persistent library.
   - **Non-Destructive Layers & PDF Export**: Placed elements are stored as normalized page-relative JSON (`layers` / `document_elements`) in PostgreSQL. Exporting renders transparent RGBA overlays onto the original PDF via PyMuPDF without modifying the original upload.
   - **Trash Lifecycle**: Soft-deleted documents move to Trash with a 30-day retention countdown, supporting Restore, Permanent Delete (with confirmation), Empty Trash (with confirmation), and automatic 30-day purge.

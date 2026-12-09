@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { useTheme } from "@/components/providers";
 import { Button } from "@/components/ui/primitives";
+import { DocSignLogo } from "@/components/layout/DocSignLogo";
 
 const NAV_ITEMS = [
   { href: "/documents", label: "Documents", icon: FileText },
@@ -51,12 +52,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Slim Fixed Top Navigation Bar (max 56px = h-14) */}
       <header className="sticky top-0 z-40 h-14 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur">
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-5 flex items-center justify-between gap-3">
-          {/* Left: Logo DS + DocSeal AI */}
-          <Link href="/documents" className="flex items-center gap-2 shrink-0">
-            <div className="h-8 w-8 rounded-lg bg-[#4F46E5] text-white flex items-center justify-center font-bold text-xs shadow-sm">
-              DS
-            </div>
-            <span className="font-bold text-sm tracking-tight">DocSeal AI</span>
+          {/* Left: DocSign Logo */}
+          <Link href="/documents" className="flex items-center shrink-0">
+            <DocSignLogo size="sm" />
           </Link>
 
           {/* Center: Navigation Tabs (Desktop & Tablet >= 768px) */}
@@ -162,7 +160,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : !user && !isDocumentHome ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">
             <div className="h-9 w-9 rounded-xl bg-[#4F46E5] animate-pulse" />
-            <p className="text-sm text-[var(--text-secondary)]">Waking DocSeal AI server...</p>
+            <p className="text-sm text-[var(--text-secondary)]">Waking DocSign server...</p>
           </div>
         ) : (
           children

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="docsign-grad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="55%" stop-color="#5B52EE" />
+      <stop offset="100%" stop-color="#3730A3" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#docsign-grad)" />
+  <path d="M8.5 6C8.5 5.17157 9.17157 4.5 10 4.5H18.5L23.5 9.5V26C23.5 26.8284 22.8284 27.5 22 27.5H10C9.17157 27.5 8.5 26.8284 8.5 26V6Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" />
+  <path d="M18 4.8V9.2C18 9.75228 18.4477 10.2 19 10.2H23.2" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M11 21C12.5 17.8 14 17.1 14.8 19.3C15.4 21 16.7 18.8 18.1 17.4C19.1 16.4 20.3 18 21.3 19.7" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="21" cy="14.2" r="1.4" fill="#A5B4FC" />
+</svg>

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
 import { useAuthStore, type AuthUser } from "@/stores/auth-store";
 import { Button, Card, Input } from "@/components/ui/primitives";
+import { DocSignLogo } from "@/components/layout/DocSignLogo";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -46,10 +47,10 @@ export default function RegisterPage() {
     <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)]">
       <Card className="w-full max-w-md p-6 sm:p-8 space-y-6">
         <div className="space-y-1 text-center">
-          <div className="mx-auto h-11 w-11 rounded-xl bg-[#4F46E5] text-white flex items-center justify-center font-bold">
-            DS
+          <div className="flex justify-center">
+            <DocSignLogo size="lg" showWordmark={false} />
           </div>
-          <h1 className="text-xl font-bold pt-2">Create your DocSeal AI account</h1>
+          <h1 className="text-xl font-bold pt-2">Create your DocSign account</h1>
           <p className="text-sm text-[var(--text-secondary)]">Secure document signing and transparent seal studio</p>
         </div>
 

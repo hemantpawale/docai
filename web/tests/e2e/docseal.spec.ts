@@ -7,7 +7,7 @@ function createSamplePdfBuffer(): Buffer {
   const obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n";
   const obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >> >>\nendobj\n";
   const obj4 = "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >> >>\nendobj\n";
-  const streamContent = "BT /F1 16 Tf 72 720 Td (DocSeal AI Service Agreement - Authorized Signatory) Tj ET";
+  const streamContent = "BT /F1 16 Tf 72 720 Td (DocSign Service Agreement - Authorized Signatory) Tj ET";
   const obj5 = `5 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream\nendobj\n`;
   const obj6 = "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
 
@@ -26,7 +26,7 @@ function createSamplePdfBuffer(): Buffer {
   return Buffer.from(body, "utf-8");
 }
 
-test.describe("DocSeal AI Single-Screen App & Cross-Viewport Verification", () => {
+test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
   test("Core routes have zero horizontal overflow across 6 viewports and slim 56px top nav", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));

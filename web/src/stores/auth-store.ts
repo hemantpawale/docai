@@ -78,7 +78,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         set({
           loading: false,
           initialized: true,
-          authError: err instanceof Error ? err.message : "Could not connect to DocSeal backend",
+          authError: err instanceof Error ? err.message : "Could not connect to DocSign backend",
         });
         return null;
       } finally {

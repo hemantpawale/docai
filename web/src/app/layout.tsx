@@ -17,14 +17,14 @@ const devanagari = Noto_Sans_Devanagari({
 });
 
 export const metadata: Metadata = {
-  title: "DocSeal AI — Enterprise AI Document Signing & Transparent Stamp Platform",
+  title: "DocSign — Document Signing & Transparent Stamp Platform",
   description:
     "Upload documents, remove signature & stamp backgrounds automatically with verified alpha transparency, place anywhere on any page, and export crisp PDFs.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "DocSeal AI",
+    title: "DocSign",
   },
 };
 

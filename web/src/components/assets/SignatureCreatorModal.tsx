@@ -395,7 +395,7 @@ export function SignatureCreatorModal({
             className="mt-0.5 h-4 w-4 rounded accent-[#4F46E5]"
           />
           <span>
-            I confirm that I own or am legally authorized to create and use this signature on documents. DocSeal AI will never imitate another person’s signature.
+            I confirm that I own or am legally authorized to create and use this signature on documents. DocSign will never imitate another person’s signature.
           </span>
         </label>
 
