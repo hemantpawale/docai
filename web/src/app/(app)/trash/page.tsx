@@ -2,10 +2,10 @@
 
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, RotateCcw, Trash2, XCircle } from "lucide-react";
+import { RotateCcw, Trash2, XCircle } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/utils";
-import { Badge, Button, Card, ErrorState, PageSkeleton } from "@/components/ui/primitives";
+import { Badge, Button, Card, DocumentThumb, ErrorState, PageSkeleton } from "@/components/ui/primitives";
 import { useToast } from "@/components/providers";
 
 interface TrashDoc {
@@ -109,13 +109,7 @@ export default function TrashPage() {
                   <tr key={doc.id} className="hover:bg-[var(--bg-subtle)]/40">
                     <td className="py-2 pl-3.5 pr-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-9 rounded border border-[var(--border-subtle)] bg-white overflow-hidden shrink-0 flex items-center justify-center">
-                          {doc.thumbnail_url ? (
-                            <img src={doc.thumbnail_url} alt={doc.title} className="w-full h-full object-cover" />
-                          ) : (
-                            <FileText className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                          )}
-                        </div>
+                        <DocumentThumb src={doc.thumbnail_url} alt={doc.title} className="w-7 h-9" />
                         <span className="font-semibold text-sm truncate max-w-[140px] sm:max-w-[280px]">
                           {doc.title}
                         </span>

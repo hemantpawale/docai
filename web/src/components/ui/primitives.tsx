@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { cn } from "@/lib/utils";
-import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
+import { AlertCircle, FileText, Inbox, RefreshCw } from "lucide-react";
 
 export function Button({
   variant = "primary",
@@ -86,14 +86,14 @@ export function Badge({
   children: React.ReactNode;
 }) {
   const cls = {
-    neutral: "bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700",
-    indigo: "bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-800",
-    success: "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800",
-    error: "bg-red-50 text-red-700 border border-red-200 dark:bg-red-950/70 dark:text-red-300 dark:border-red-800",
-    warning: "bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800",
+    neutral: "bg-slate-700 text-white",
+    indigo: "bg-[#4338CA] text-white",
+    success: "bg-[#15803D] text-white",
+    error: "bg-[#B91C1C] text-white",
+    warning: "bg-[#B45309] text-white",
   };
   return (
-    <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize", cls[variant])}>
+    <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize shadow-2xs", cls[variant])}>
       {children}
     </span>
   );
@@ -157,6 +157,37 @@ export function PageSkeleton() {
         ))}
       </div>
       <div className="h-64 rounded-xl bg-[var(--bg-subtle)]" />
+    </div>
+  );
+}
+
+export function DocumentThumb({
+  src,
+  alt,
+  className = "w-7 h-9",
+}: {
+  src?: string | null;
+  alt: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div
+      className={cn(
+        "rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] overflow-hidden shrink-0 flex items-center justify-center",
+        className
+      )}
+    >
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={alt}
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover bg-white"
+        />
+      ) : (
+        <FileText className="h-4 w-4 text-[#4F46E5]" />
+      )}
     </div>
   );
 }

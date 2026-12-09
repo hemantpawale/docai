@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { apiRequest, ApiError, uploadWithProgress } from "@/lib/api";
 import { formatBytes, formatDate, formatRelativeTime } from "@/lib/utils";
-import { Badge, Button, Card, ErrorState, Input, PageSkeleton } from "@/components/ui/primitives";
+import { Badge, Button, Card, DocumentThumb, ErrorState, Input, PageSkeleton } from "@/components/ui/primitives";
 import { useToast, useWorkspaceUi } from "@/components/providers";
 import { useAuthStore } from "@/stores/auth-store";
 import { InlineWorkspaceEditor } from "@/components/workspace/InlineWorkspaceEditor";
@@ -543,13 +543,7 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
                         className="mt-2 h-5 w-5 accent-[#4F46E5]"
                       />
                     )}
-                    <div className="w-10 h-12 rounded border border-[var(--border-subtle)] bg-white overflow-hidden shrink-0 flex items-center justify-center">
-                      {doc.thumbnail_url ? (
-                        <img src={doc.thumbnail_url} alt={doc.title} className="w-full h-full object-cover" />
-                      ) : (
-                        <FileText className="h-4 w-4 text-[var(--text-muted)]" />
-                      )}
-                    </div>
+                    <DocumentThumb src={doc.thumbnail_url} alt={doc.title} className="w-10 h-12" />
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-sm truncate">
                         {doc.is_password_protected && <Lock className="inline h-3 w-3 mr-1 text-amber-600" />}
@@ -677,13 +671,7 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
                       </td>
                       <td className="py-1.5 px-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-7 h-9 rounded border border-[var(--border-subtle)] bg-white overflow-hidden shrink-0 flex items-center justify-center">
-                            {doc.thumbnail_url ? (
-                              <img src={doc.thumbnail_url} alt={doc.title} className="w-full h-full object-cover" />
-                            ) : (
-                              <FileText className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                            )}
-                          </div>
+                          <DocumentThumb src={doc.thumbnail_url} alt={doc.title} className="w-7 h-9" />
                           <span className="font-semibold text-sm truncate block max-w-[260px] lg:max-w-[340px]">
                             {doc.is_password_protected && <Lock className="inline h-3 w-3 mr-1 text-amber-600" />}
                             {doc.title}
