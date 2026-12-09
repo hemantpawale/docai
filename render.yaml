@@ -12,6 +12,7 @@ services:
     name: docseal-redis
     plan: starter
     maxmemoryPolicy: noeviction
+    ipAllowList: [] # only allow internal connections from Render services
 
   - type: web
     name: docseal-api
