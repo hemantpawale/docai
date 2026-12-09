@@ -18,6 +18,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   PenTool,
+  Plus,
   Printer,
   Redo2,
   RefreshCw,
@@ -171,6 +172,7 @@ export function InlineWorkspaceEditor({
   const [showSigModal, setShowSigModal] = useState(false);
   const [showStampModal, setShowStampModal] = useState(false);
   const [mobileItemsOpen, setMobileItemsOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
@@ -1498,40 +1500,107 @@ export function InlineWorkspaceEditor({
           </aside>
         )}
 
-        {/* Mobile Bottom Horizontally Scrollable Workspace Toolbar (< 768px) — replaces app bottom nav */}
+        {/* Mobile Floating Tool Grid Popover (opens from + button) */}
+        {mobileMoreOpen && (
+          <>
+            <div
+              className="md:hidden fixed inset-0 z-30 bg-black/25"
+              onClick={() => setMobileMoreOpen(false)}
+            />
+            <div
+              aria-label="More workspace tools"
+              className="md:hidden fixed inset-x-3 bottom-20 z-40 rounded-3xl bg-slate-900/95 text-white backdrop-blur-md shadow-2xl border border-white/10 p-3.5 grid grid-cols-4 gap-2.5"
+            >
+              {[
+                { icon: Calendar, label: "Date", disabled: !doc, onClick: () => placeTextLayer("date") },
+                { icon: CaseSensitive, label: "Initials", disabled: !doc, onClick: () => placeTextLayer("initials") },
+                { icon: ZoomIn, label: "Zoom In", disabled: !doc, onClick: () => store.setZoom(Math.min(2.5, +(store.zoom + 0.15).toFixed(2))) },
+                { icon: ZoomOut, label: "Zoom Out", disabled: !doc, onClick: () => store.setZoom(Math.max(0.5, +(store.zoom - 0.15).toFixed(2))) },
+                { icon: Maximize2, label: "Fit Width", disabled: !doc, onClick: () => store.setZoom(1.0, "width") },
+                { icon: RotateCw, label: "Rotate", disabled: !doc, onClick: () => setPageRotOffset((r) => (r + 90) % 360) },
+                { icon: Undo2, label: "Undo", disabled: !doc || store.past.length === 0, onClick: () => store.undo() },
+                { icon: Redo2, label: "Redo", disabled: !doc || store.future.length === 0, onClick: () => store.redo() },
+                { icon: Layers, label: `Items (${store.elements.length})`, disabled: !doc, onClick: () => setMobileItemsOpen(true) },
+                { icon: Save, label: "Save", disabled: !doc, onClick: () => persistElements() },
+                { icon: Send, label: "Send", disabled: !doc, onClick: () => { setSentLinks([]); setShowSendModal(true); } },
+                { icon: Trash2, label: "Delete", disabled: !doc || !selectedEl, onClick: () => store.deleteSelected() },
+              ].map((it) => {
+                const Icon = it.icon;
+                return (
+                  <button
+                    key={it.label}
+                    type="button"
+                    disabled={it.disabled}
+                    aria-label={it.label}
+                    onClick={() => {
+                      it.onClick();
+                      setMobileMoreOpen(false);
+                    }}
+                    className="min-h-[60px] rounded-2xl bg-white/10 hover:bg-white/20 active:scale-95 flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium disabled:opacity-35 transition-all cursor-pointer"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="leading-tight truncate max-w-full">{it.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {/* Mobile Floating Pill Dock (< 768px) — zero horizontal scroll, clean + menu */}
         <div
           aria-label="Workspace tools"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-2.5 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 overflow-x-auto scroll-px-2.5"
+          className="md:hidden fixed bottom-3 inset-x-3 z-40 flex items-center gap-2 pb-[env(safe-area-inset-bottom)] pointer-events-none"
         >
-          {toolbarItems.map((it) => {
-            const Icon = it.icon;
-            return (
-              <button
-                key={it.label}
-                type="button"
-                title={it.label}
-                aria-label={it.label}
-                disabled={it.disabled}
-                onClick={it.onClick}
-                className={`min-h-[44px] min-w-[54px] px-2 rounded-xl border shrink-0 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium disabled:opacity-40 cursor-pointer ${
-                  it.active
-                    ? "bg-[#4F46E5] text-white border-[#4F46E5]"
-                    : "border-[var(--border-subtle)] text-[var(--text-primary)]"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="leading-none whitespace-nowrap">{it.label}</span>
-              </button>
-            );
-          })}
+          <div className="flex-1 rounded-full bg-slate-900/95 text-white backdrop-blur-md shadow-xl border border-white/10 p-1.5 grid grid-cols-4 gap-1 pointer-events-auto">
+            {[
+              { icon: MousePointer2, label: "Select", active: store.activeTool === "select", disabled: !doc, onClick: () => store.setActiveTool("select") },
+              {
+                icon: PenTool,
+                label: "Signature",
+                disabled: !doc,
+                onClick: () => {
+                  setReplacingElementId(null);
+                  setShowSigModal(true);
+                },
+              },
+              {
+                icon: Stamp,
+                label: "Stamp",
+                disabled: !doc,
+                onClick: () => {
+                  setReplacingElementId(null);
+                  setShowStampModal(true);
+                },
+              },
+              { icon: Type, label: "Text", disabled: !doc, onClick: () => placeTextLayer("text") },
+            ].map((it) => {
+              const Icon = it.icon;
+              return (
+                <button
+                  key={it.label}
+                  type="button"
+                  title={it.label}
+                  aria-label={it.label}
+                  disabled={it.disabled}
+                  onClick={it.onClick}
+                  className={`min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium disabled:opacity-40 transition-colors cursor-pointer ${
+                    it.active ? "bg-[#4F46E5] text-white" : "text-white/85 hover:bg-white/10"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="leading-none">{it.label}</span>
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
-            onClick={() => setMobileItemsOpen(true)}
-            aria-label="Items on this page"
-            className="min-h-[44px] min-w-[56px] px-2 rounded-xl border border-[var(--border-subtle)] shrink-0 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[var(--text-primary)] cursor-pointer"
+            aria-label={mobileMoreOpen ? "Close tools menu" : "More tools"}
+            onClick={() => setMobileMoreOpen((v) => !v)}
+            className="h-13 w-13 shrink-0 rounded-full bg-slate-900/95 text-white backdrop-blur-md shadow-xl border border-white/10 flex items-center justify-center pointer-events-auto active:scale-95 transition-transform cursor-pointer"
           >
-            <Layers className="h-4 w-4 shrink-0" />
-            <span className="leading-none whitespace-nowrap">Items ({store.elements.length})</span>
+            {mobileMoreOpen ? <X className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
           </button>
         </div>
       </div>

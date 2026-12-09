@@ -206,11 +206,12 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await expect(wsTools.getByRole("button", { name: "Stamp" })).toBeVisible();
     await expect(wsTools.getByRole("button", { name: "Signature" })).toBeVisible();
 
-    // Tap Stamp -> opens picker sheet -> choose RECEIVED -> tap page -> verify Items sheet
+    // Tap Stamp -> opens picker sheet -> choose RECEIVED -> tap page -> open More tools (+) -> verify Items sheet
     await wsTools.getByRole("button", { name: "Stamp" }).click();
     await page.getByRole("button", { name: /RECEIVED/i }).first().click();
     await page.getByTestId("pdf-page-0").click({ position: { x: 140, y: 200 } });
-    await wsTools.getByRole("button", { name: /Items on this page/i }).click();
+    await wsTools.getByRole("button", { name: "More tools" }).click();
+    await page.getByLabel("More workspace tools").getByRole("button", { name: /Items \(/i }).click();
     await expect(page.getByRole("heading", { name: /Items on this page/i })).toBeVisible();
     await page.getByRole("button", { name: "Close items list" }).click();
 
