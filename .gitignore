@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Next.js / Expo
+web/.next/
+web/out/
+web/playwright-report/
+web/test-results/
+mobile/.expo/
+mobile/dist/
+mobile/android/
+mobile/ios/
+
+# Local runtime & secrets
+.env
+.env.local
+.env.*.local
+.local/
+*.log
+*.sqlite
+*.db
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

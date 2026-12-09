@@ -1,0 +1,74 @@
+name: DocSeal AI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: docseal
+          POSTGRES_PASSWORD: docseal_ci_password
+          POSTGRES_DB: docseal_ai
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system PDF/OCR tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libreoffice-writer-nogui tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Run Alembic migrations & Pytest suite
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://docseal:docseal_ci_password@localhost:5432/docseal_ai
+          REDIS_URL: redis://localhost:6379/0
+          USE_LOCAL_REDIS_FALLBACK: "false"
+        run: |
+          alembic upgrade head
+          pytest -v
+
+  web-build-and-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+  mobile-tests-and-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - working-directory: mobile
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
