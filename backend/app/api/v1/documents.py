@@ -40,6 +40,7 @@ from app.services.pdf_service import (
     inspect_and_prepare_pdf,
     render_pdf_pages_as_png_images,
 )
+from app.services.seal_service import build_audit_certificate_pdf, compute_pdf_seal
 from app.services.storage_service import get_storage_service
 from app.services.worker import run_export_job_sync
 
@@ -722,12 +723,89 @@ def export_document(
     )
     db.commit()
 
+    ver = db.get(DocumentVersion, job.version_id) if job.version_id else None
     return {
         "job_id": job.id,
         "status": job.status,
         "version_id": job.version_id,
         "download_url": download_url,
+        "seal_sha256": ver.seal_sha256 if ver else None,
+        "seal_signature": ver.seal_signature if ver else None,
     }
+
+
+@router.get("/{doc_id}/audit-certificate")
+def download_audit_certificate(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    doc = assert_document_access(db, doc_id, user)
+    storage = get_storage_service()
+    latest = db.scalar(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == doc.id)
+        .order_by(DocumentVersion.version_number.desc())
+    )
+    if latest and latest.seal_sha256 and latest.seal_signature:
+        seal_sha256 = latest.seal_sha256
+        seal_sig = latest.seal_signature
+        sealed_at = latest.created_at
+        ver_num = latest.version_number
+    else:
+        pdf_bytes = storage.get_bytes(latest.storage_key if latest else doc.pdf_storage_key)
+        seal_sha256, seal_sig = compute_pdf_seal(pdf_bytes)
+        sealed_at = latest.created_at if latest else doc.updated_at
+        ver_num = latest.version_number if latest else doc.current_version_number
+        if latest:
+            latest.seal_sha256 = seal_sha256
+            latest.seal_signature = seal_sig
+            db.commit()
+
+    reqs = db.scalars(
+        select(SigningRequest).where(SigningRequest.document_id == doc.id).order_by(SigningRequest.created_at.desc())
+    ).all()
+    rec_rows = []
+    for sr in reqs:
+        for r in sr.recipients:
+            rec_rows.append(
+                {
+                    "name": r.name,
+                    "email": r.email,
+                    "order_index": r.order_index,
+                    "status": r.status,
+                    "signed_at": r.signed_at.isoformat() if r.signed_at else None,
+                }
+            )
+    audit_rows = db.scalars(
+        select(AuditLog)
+        .where(AuditLog.resource_id == doc.id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(20)
+    ).all()
+    audit_events = [
+        {"created_at": a.created_at.isoformat(), "action": a.action, "ip_address": a.ip_address}
+        for a in audit_rows
+    ]
+    settings = get_settings()
+    verify_url = f"{settings.FRONTEND_URL}/verify?hash={seal_sha256}"
+    cert_pdf = build_audit_certificate_pdf(
+        document_title=doc.title,
+        document_id=doc.id,
+        status=doc.status,
+        version_number=ver_num,
+        seal_sha256=seal_sha256,
+        seal_signature=seal_sig,
+        sealed_at=sealed_at,
+        verify_url=verify_url,
+        recipients=rec_rows,
+        audit_events=audit_events,
+    )
+    return Response(
+        content=cert_pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{doc.title}_audit_certificate.pdf"'},
+    )
 
 
 @router.get("/{doc_id}/download")

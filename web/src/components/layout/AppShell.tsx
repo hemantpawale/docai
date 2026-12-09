@@ -9,6 +9,7 @@ import {
   LogOut,
   Moon,
   PenTool,
+  ShieldCheck,
   Stamp,
   Sun,
   Trash2,
@@ -120,6 +121,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {!user ? "Connecting..." : user.auth_provider === "guest" ? "No sign-in required" : user.email}
                   </p>
                 </div>
+                <Link
+                  href="/verify"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-[var(--bg-subtle)]"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#4F46E5]" /> Verify Sealed PDF
+                </Link>
                 {user && user.auth_provider !== "guest" ? (
                   <Button
                     variant="outline"

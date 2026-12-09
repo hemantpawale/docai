@@ -94,6 +94,8 @@ class DocumentVersion(Base, TimestampMixin):
     signing_type: Mapped[str] = mapped_column(String(40), default="visual_electronic", nullable=False)
     note: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     snapshot_elements: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
+    seal_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    seal_signature: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
 
     document: Mapped["Document"] = relationship(back_populates="versions")
 

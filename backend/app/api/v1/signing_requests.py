@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,9 @@ from app.core.security import generate_secure_token, hash_token
 from app.models import (
     Document,
     DocumentElement,
+    DocumentPage,
+    DocumentVersion,
+    ExportJob,
     Notification,
     SignatureAsset,
     SigningRecipient,
@@ -26,6 +30,7 @@ from app.schemas import RecipientSignPayload, SigningRequestCreate
 from app.services.audit_service import record_audit
 from app.services.esign_service import get_signing_capabilities
 from app.services.storage_service import get_storage_service
+from app.services.worker import run_export_job_sync
 
 router = APIRouter(prefix="/signing", tags=["Signing Requests"])
 
@@ -364,6 +369,7 @@ def execute_recipient_sign(
         )
 
     # Check if all signers finished or notify next sequential signer
+    db.flush()
     remaining = db.scalars(
         select(SigningRecipient)
         .where(SigningRecipient.signing_request_id == sr.id, SigningRecipient.status != "signed", SigningRecipient.id != rec.id)
@@ -430,3 +436,216 @@ def cancel_signing_request(request_id: str, user: User = Depends(get_current_use
     record_audit(db, actor_id=user.id, resource_type="signing_request", resource_id=sr.id, action="signing_request.cancelled")
     db.commit()
     return {"status": "cancelled", "id": sr.id}
+
+
+class PublicSignPayload(BaseModel):
+    consent_given: bool
+    signature_data_url: str = Field(min_length=20)
+    page_index: int = Field(default=0, ge=0)
+    x_norm: float = Field(default=0.32, ge=0.0, le=0.95)
+    y_norm: float = Field(default=0.72, ge=0.0, le=0.95)
+    width_norm: float = Field(default=0.25, ge=0.05, le=0.9)
+    height_norm: float = Field(default=0.10, ge=0.02, le=0.5)
+
+
+class PublicDeclinePayload(BaseModel):
+    reason: str = Field(default="Declined by signer", max_length=500)
+
+
+@router.get("/public/{token}")
+def get_public_signing_session(token: str, db: Session = Depends(get_db)) -> dict:
+    """Accountless signer view (SignuDoc pattern): resolve signing link by token without login."""
+    rec, sr, doc = _resolve_recipient_token(db, token)
+    storage = get_storage_service()
+    pages = db.scalars(
+        select(DocumentPage).where(DocumentPage.document_id == doc.id).order_by(DocumentPage.page_index.asc())
+    ).all()
+    elements = db.scalars(
+        select(DocumentElement).where(DocumentElement.document_id == doc.id).order_by(DocumentElement.layer_order.asc())
+    ).all()
+    latest_ver = db.scalar(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == doc.id)
+        .order_by(DocumentVersion.version_number.desc())
+    )
+    return {
+        "signing_request_id": sr.id,
+        "title": sr.title,
+        "message": sr.message,
+        "signing_mode": sr.signing_mode,
+        "request_status": sr.status,
+        "expires_at": sr.expires_at,
+        "document_id": doc.id,
+        "document_title": doc.title,
+        "page_count": doc.page_count,
+        "seal_sha256": latest_ver.seal_sha256 if latest_ver else None,
+        "pdf_url": storage.generate_signed_url(doc.pdf_storage_key, inline=True, filename=f"{doc.title}.pdf"),
+        "pages": [
+            {
+                "page_index": p.page_index,
+                "width_pt": p.width_pt,
+                "height_pt": p.height_pt,
+                "thumbnail_url": storage.generate_signed_url(p.thumbnail_key, inline=True) if p.thumbnail_key else None,
+            }
+            for p in pages
+        ],
+        "elements": [
+            {
+                "id": el.id,
+                "page_index": el.page_index,
+                "element_type": el.element_type,
+                "x_norm": el.x_norm,
+                "y_norm": el.y_norm,
+                "width_norm": el.width_norm,
+                "height_norm": el.height_norm,
+                "rotation_deg": el.rotation_deg,
+                "opacity": el.opacity,
+                "payload": el.payload or {},
+            }
+            for el in elements
+        ],
+        "recipient": {
+            "id": rec.id,
+            "name": rec.name,
+            "email": rec.email,
+            "order_index": rec.order_index,
+            "permission": rec.permission,
+            "can_download": rec.can_download,
+            "status": rec.status,
+            "consent_given": rec.consent_given,
+            "signed_at": rec.signed_at,
+        },
+    }
+
+
+@router.post("/public/{token}/sign")
+def submit_public_signature(
+    token: str,
+    payload: PublicSignPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Accountless signer completion: places transparent signature, locks it, and seals PDF when all signers finish."""
+    rec, sr, doc = _resolve_recipient_token(db, token)
+    if rec.status in ("signed", "declined"):
+        raise AppError("ALREADY_RESPONDED", f"You have already {rec.status} this document.", 409)
+    if not payload.consent_given:
+        raise AppError("CONSENT_REQUIRED", "You must agree to electronic records and signatures before signing.", 422)
+    if sr.signing_mode == "sequential":
+        prior_pending = db.scalars(
+            select(SigningRecipient).where(
+                SigningRecipient.signing_request_id == sr.id,
+                SigningRecipient.order_index < rec.order_index,
+                SigningRecipient.status != "signed",
+            )
+        ).first()
+        if prior_pending:
+            raise AppError("WAITING_FOR_PREVIOUS_SIGNER", "Waiting for an earlier signer to complete first.", 409)
+
+    max_order = (
+        db.scalars(
+            select(DocumentElement.layer_order)
+            .where(DocumentElement.document_id == doc.id)
+            .order_by(DocumentElement.layer_order.desc())
+        ).first()
+        or 0
+    )
+    db.add(
+        DocumentElement(
+            document_id=doc.id,
+            page_index=min(payload.page_index, max(0, doc.page_count - 1)),
+            asset_id=None,
+            asset_kind="signature",
+            element_type="signature",
+            x_norm=payload.x_norm,
+            y_norm=payload.y_norm,
+            width_norm=payload.width_norm,
+            height_norm=payload.height_norm,
+            rotation_deg=0.0,
+            opacity=1.0,
+            layer_order=max_order + 1,
+            locked=True,
+            maintain_aspect_ratio=True,
+            payload={"name": rec.name, "signer_email": rec.email, "image_data_url": payload.signature_data_url},
+        )
+    )
+
+    now = datetime.now(timezone.utc)
+    rec.consent_given = True
+    rec.consented_at = now
+    rec.signed_at = now
+    rec.status = "signed"
+
+    record_audit(
+        db,
+        actor_id=rec.recipient_user_id or doc.owner_id,
+        resource_type="document",
+        resource_id=doc.id,
+        action="signing_recipient.signed",
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("user-agent", ""),
+        details={"recipient_name": rec.name, "recipient_email": rec.email, "signing_request_id": sr.id},
+    )
+
+    db.flush()
+    remaining = db.scalars(
+        select(SigningRecipient)
+        .where(SigningRecipient.signing_request_id == sr.id, SigningRecipient.status != "signed")
+        .order_by(SigningRecipient.order_index.asc())
+    ).all()
+
+    seal_sha256 = None
+    if not remaining:
+        sr.status = "completed"
+        sr.completed_at = now
+        doc.status = "signed"
+        db.flush()
+        job = ExportJob(
+            user_id=doc.owner_id,
+            document_id=doc.id,
+            status="queued",
+            export_format="pdf",
+            flattened=False,
+        )
+        db.add(job)
+        db.commit()
+        job = run_export_job_sync(db, job.id)
+        if job.version_id:
+            ver = db.get(DocumentVersion, job.version_id)
+            seal_sha256 = ver.seal_sha256 if ver else None
+    else:
+        sr.status = "in_progress"
+        doc.status = "partially_signed"
+        if sr.signing_mode == "sequential":
+            remaining[0].status = "notified"
+        db.commit()
+
+    return {
+        "status": rec.status,
+        "request_status": sr.status,
+        "signed_at": rec.signed_at,
+        "seal_sha256": seal_sha256,
+    }
+
+
+@router.post("/public/{token}/decline")
+def decline_public_signing(
+    token: str,
+    payload: PublicDeclinePayload,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    rec, sr, doc = _resolve_recipient_token(db, token)
+    rec.status = "declined"
+    rec.decline_reason = payload.reason.strip()[:500]
+    record_audit(
+        db,
+        actor_id=rec.recipient_user_id or doc.owner_id,
+        resource_type="document",
+        resource_id=doc.id,
+        action="signing_recipient.declined",
+        ip_address=get_client_ip(request),
+        details={"recipient_email": rec.email, "reason": rec.decline_reason},
+    )
+    db.commit()
+    return {"status": "declined"}

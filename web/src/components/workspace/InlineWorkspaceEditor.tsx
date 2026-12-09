@@ -18,6 +18,8 @@ import {
   RefreshCw,
   RotateCw,
   Save,
+  Send,
+  ShieldCheck,
   Stamp,
   Trash2,
   Type,
@@ -152,6 +154,15 @@ export function InlineWorkspaceEditor({
   const [exportTitle, setExportTitle] = useState("");
   const [markSigned, setMarkSigned] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [lastSealHash, setLastSealHash] = useState<string | null>(null);
+
+  const [showSendModal, setShowSendModal] = useState(false);
+  const [sendRecipients, setSendRecipients] = useState<Array<{ name: string; email: string }>>([
+    { name: "", email: "" },
+  ]);
+  const [sendMode, setSendMode] = useState<"parallel" | "sequential">("parallel");
+  const [sendingReq, setSendingReq] = useState(false);
+  const [sentLinks, setSentLinks] = useState<Array<{ name: string; email: string; signing_url: string; signing_token: string }>>([]);
 
   const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const viewerRef = useRef<HTMLDivElement | null>(null);
@@ -569,18 +580,64 @@ export function InlineWorkspaceEditor({
         setDoc((prev) => (prev ? { ...prev, title: cleanTitle } : prev));
       }
       await persistElements({ finalSigned: markSigned, silent: true });
-      const res = await apiRequest<{ download_url: string }>(`/documents/${doc.id}/export`, {
+      const res = await apiRequest<{ download_url: string; seal_sha256?: string | null }>(`/documents/${doc.id}/export`, {
         method: "POST",
         body: JSON.stringify({ flattened: false, export_format: "pdf", acknowledge_digital_signature_warning: true }),
       });
+      if (res.seal_sha256) setLastSealHash(res.seal_sha256);
       window.open(res.download_url, "_blank", "noopener,noreferrer");
-      pushToast("Exported PDF ready", "success");
-      setShowExportModal(false);
+      pushToast("Exported sealed PDF ready", "success");
       onDocumentChanged?.();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : "Export failed", "error");
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleSendForSignature = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!doc) return;
+    const valid = sendRecipients.filter((r) => r.name.trim() && r.email.trim());
+    if (valid.length === 0) return;
+    setSendingReq(true);
+    try {
+      await persistElements({ silent: true });
+      const res = await apiRequest<{
+        recipients: Array<{ name: string; email: string; signing_url: string; signing_token: string }>;
+      }>("/signing/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          document_id: doc.id,
+          title: `Sign: ${doc.title}`,
+          message: "Please review and sign this document.",
+          signing_mode: sendMode,
+          expires_in_days: 14,
+          recipients: valid.map((r, idx) => ({
+            name: r.name.trim(),
+            email: r.email.trim(),
+            order_index: idx + 1,
+            permission: "sign",
+            can_download: true,
+          })),
+        }),
+      });
+      setSentLinks(res.recipients || []);
+      pushToast("Signing links created", "success");
+      onDocumentChanged?.();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Could not send request", "error");
+    } finally {
+      setSendingReq(false);
+    }
+  };
+
+  const downloadAuditCertificate = async () => {
+    if (!doc) return;
+    try {
+      window.open(`/api/v1/documents/${doc.id}/audit-certificate`, "_blank", "noopener,noreferrer");
+    } catch {
+      pushToast("Could not download audit certificate", "error");
     }
   };
 
@@ -710,6 +767,20 @@ export function InlineWorkspaceEditor({
           >
             <Check className="h-3.5 w-3.5 text-[#16A34A]" />
             <span>Mark Signed</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSentLinks([]);
+              setShowSendModal(true);
+            }}
+            aria-label="Send for Signature"
+            title="Send Signing Links"
+            className="h-8 px-2.5"
+          >
+            <Send className="h-3.5 w-3.5 text-[#4F46E5]" />
+            <span className="hidden sm:inline">Send</span>
           </Button>
           <Button
             size="sm"
@@ -1281,17 +1352,166 @@ export function InlineWorkspaceEditor({
                 </div>
               </div>
             )}
-            <div className="flex justify-end gap-2">
+            {lastSealHash && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#15803D] flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5" /> Cryptographic Seal Ready
+                  </span>
+                  <a
+                    href={`/verify?hash=${lastSealHash}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#4F46E5] font-semibold hover:underline"
+                  >
+                    Verify →
+                  </a>
+                </div>
+                <code className="block text-[10px] font-mono break-all text-[var(--text-secondary)]">
+                  SHA-256: {lastSealHash}
+                </code>
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" size="sm" disabled={exporting} onClick={downloadAuditCertificate}>
+                <ShieldCheck className="h-3.5 w-3.5" /> Audit Certificate
+              </Button>
               <Button variant="outline" size="sm" disabled={exporting} onClick={() => window.print()}>
                 <Printer className="h-3.5 w-3.5" /> Print
               </Button>
               <Button variant="outline" size="sm" disabled={exporting} onClick={() => setShowExportModal(false)}>
-                <X className="h-3.5 w-3.5" /> Cancel
+                <X className="h-3.5 w-3.5" /> Close
               </Button>
               <Button size="sm" disabled={exporting} onClick={handleExport}>
                 <Check className="h-3.5 w-3.5" /> {exporting ? "Exporting..." : "Export PDF"}
               </Button>
             </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Send for Signature Modal (SignuDoc Signing Links) */}
+      {showSendModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <Card className="w-full max-w-md p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <Send className="h-4 w-4 text-[#4F46E5]" /> Send Signing Links
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowSendModal(false)}
+                className="p-1 rounded hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {sentLinks.length > 0 ? (
+              <div className="space-y-3">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Share these unique links with your signers (no account required to sign):
+                </p>
+                <div className="space-y-2">
+                  {sentLinks.map((r, i) => {
+                    const link =
+                      typeof window !== "undefined"
+                        ? `${window.location.origin}/sign/${r.signing_token}`
+                        : `/sign/${r.signing_token}`;
+                    return (
+                      <div key={i} className="rounded-lg border border-[var(--border-subtle)] p-2.5 space-y-1 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold">{r.name}</span>
+                          <span className="text-[var(--text-muted)]">{r.email}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            readOnly
+                            value={link}
+                            className="h-8 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 text-[11px] font-mono"
+                          />
+                          <Button
+                            size="sm"
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(link);
+                              pushToast("Signing link copied", "success");
+                            }}
+                          >
+                            Copy
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <Button className="w-full" size="sm" onClick={() => setShowSendModal(false)}>
+                  Done
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={handleSendForSignature} className="space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold">Signing Order</span>
+                  <select
+                    value={sendMode}
+                    onChange={(e) => setSendMode(e.target.value as "parallel" | "sequential")}
+                    className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
+                  >
+                    <option value="parallel">Parallel (any order)</option>
+                    <option value="sequential">Sequential (in order)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  {sendRecipients.map((r, idx) => (
+                    <div key={idx} className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        placeholder={`Signer ${idx + 1} name`}
+                        value={r.name}
+                        onChange={(e) =>
+                          setSendRecipients((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x))
+                          )
+                        }
+                        className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs"
+                      />
+                      <input
+                        type="email"
+                        required
+                        placeholder="signer@example.com"
+                        value={r.email}
+                        onChange={(e) =>
+                          setSendRecipients((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, email: e.target.value } : x))
+                          )
+                        }
+                        className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs"
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setSendRecipients((prev) => [...prev, { name: "", email: "" }])}
+                    className="text-xs font-semibold text-[#4F46E5] hover:underline cursor-pointer"
+                  >
+                    + Add another signer
+                  </button>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button variant="outline" size="sm" type="button" onClick={() => setShowSendModal(false)}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" type="submit" disabled={sendingReq}>
+                    <Send className="h-3.5 w-3.5" /> {sendingReq ? "Creating..." : "Create Signing Links"}
+                  </Button>
+                </div>
+              </form>
+            )}
           </Card>
         </div>
       )}

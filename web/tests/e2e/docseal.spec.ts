@@ -77,9 +77,10 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
       buffer: createSamplePdfBuffer(),
     });
     await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("pdf-page-0")).toBeVisible({ timeout: 15000 });
 
     // 2. Signature: Type -> Use Signature -> tap page 0 to place
-    await page.getByRole("button", { name: "Signature" }).first().click();
+    await page.getByRole("button", { name: "Signature", exact: true }).first().click();
     await page.getByRole("button", { name: /^Type$/i }).click();
     await page.getByLabel(/type your signature/i).fill("E. Signer");
     await page.getByRole("button", { name: /use signature/i }).click();
@@ -129,6 +130,8 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     const pdfCheck = await request.get(expBody.download_url);
     expect(pdfCheck.status()).toBe(200);
     expect((await pdfCheck.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
+    await expect(page.getByText("Cryptographic Seal Ready")).toBeVisible();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
 
     // 7. Close -> Reload -> Reopen -> Verify 2 items persisted
     await page.getByRole("button", { name: "Close Workspace" }).first().click();
@@ -180,6 +183,7 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     });
 
     await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("pdf-page-0")).toBeVisible({ timeout: 15000 });
     // App bottom nav MUST be hidden while Workspace is open
     await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeHidden();
     // Workspace bottom tools MUST be visible with icon + label
@@ -203,5 +207,54 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     // Clean up mobile-doc
     await page.getByRole("button", { name: /More actions for mobile-doc/i }).first().click();
     await page.getByRole("button", { name: "Move to Trash" }).first().click();
+  });
+
+  test("SignuDoc integration: Send Signing Links -> accountless /sign/[token] -> /verify sealed PDF", async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/documents");
+
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: "signudoc-flow.pdf",
+      mimeType: "application/pdf",
+      buffer: createSamplePdfBuffer(),
+    });
+    await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("pdf-page-0")).toBeVisible({ timeout: 15000 });
+
+    // Open Send Signing Links modal
+    await page.getByRole("button", { name: "Send for Signature" }).click();
+    await expect(page.getByRole("heading", { name: /Send Signing Links/i })).toBeVisible();
+    await page.getByPlaceholder("Signer 1 name").fill("Jordan Lee");
+    await page.getByPlaceholder("signer@example.com").fill("jordan@example.com");
+    await page.getByRole("button", { name: /Create Signing Links/i }).click();
+
+    const linkInput = page.locator('input[readonly]').first();
+    await expect(linkInput).toBeVisible({ timeout: 15000 });
+    const signingUrl = await linkInput.inputValue();
+    expect(signingUrl).toContain("/sign/");
+
+    // Open signing link in a fresh incognito-like page (no login/cookies)
+    const signerPage = await context.newPage();
+    await signerPage.goto(signingUrl);
+    await expect(signerPage.getByText("Jordan Lee")).toBeVisible({ timeout: 15000 });
+
+    await signerPage.getByRole("button", { name: /Draw \/ Type Signature/i }).click();
+    await signerPage.getByRole("button", { name: /^Type$/i }).click();
+    await signerPage.getByLabel(/type your signature/i).fill("Jordan Lee");
+    await signerPage.getByRole("button", { name: /use signature/i }).click();
+
+    await signerPage.getByRole("checkbox").check();
+    await signerPage.getByRole("button", { name: /Complete & Sign/i }).click();
+    await expect(signerPage.getByText("Signature Recorded")).toBeVisible({ timeout: 15000 });
+
+    // Click Verify Seal -> lands on /verify?hash=... and shows Authentic Sealed Document
+    await signerPage.getByRole("link", { name: /Verify Seal/i }).click();
+    await signerPage.waitForURL("**/verify?hash=*");
+    await expect(signerPage.getByText("Authentic Sealed Document")).toBeVisible({ timeout: 15000 });
+    await signerPage.close();
   });
 });

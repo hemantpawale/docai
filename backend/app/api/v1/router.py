@@ -14,6 +14,7 @@ from app.api.v1 import (
     stamps,
     storage,
     templates,
+    verify,
 )
 
 api_router = APIRouter()
@@ -30,3 +31,4 @@ api_router.include_router(shares.router)
 api_router.include_router(signing_requests.router)
 api_router.include_router(operations.router)
 api_router.include_router(admin.router)
+api_router.include_router(verify.router)

@@ -186,3 +186,77 @@ def test_document_password_unlock_and_trash_bulk_lifecycle(client):
 
     trash_after = client.get("/api/v1/documents?trash=true", headers=hdrs).json()
     assert trash_after["items"] == []
+
+
+def test_signudoc_seal_verify_audit_certificate_and_public_signing(client):
+    tokens = register_and_login(client)
+    hdrs = auth_headers(tokens)
+
+    up = client.post(
+        "/api/v1/documents/upload",
+        files=[("files", ("seal_contract.pdf", _make_pdf_bytes("SignuDoc Seal Contract"), "application/pdf"))],
+        headers=hdrs,
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["documents"][0]["id"]
+
+    # Create signing request with 1 accountless signer
+    sr = client.post(
+        "/api/v1/signing/requests",
+        json={
+            "document_id": doc_id,
+            "title": "Sign Contract",
+            "message": "Please sign",
+            "signing_mode": "parallel",
+            "expires_in_days": 7,
+            "recipients": [
+                {"name": "Jordan Lee", "email": "jordan@example.com", "order_index": 1, "permission": "sign", "can_download": True}
+            ],
+        },
+        headers=hdrs,
+    )
+    assert sr.status_code == 201, sr.text
+    raw_token = sr.json()["recipients"][0]["signing_token"]
+
+    # Public accountless GET session
+    pub_get = client.get(f"/api/v1/signing/public/{raw_token}")
+    assert pub_get.status_code == 200
+    assert pub_get.json()["recipient"]["name"] == "Jordan Lee"
+
+    # Public accountless POST sign
+    prev = client.post(
+        "/api/v1/signatures/transparent-preview",
+        files={"file": ("sig.png", _make_white_bg_signature_png(), "image/png")},
+        headers=hdrs,
+    ).json()
+
+    pub_sign = client.post(
+        f"/api/v1/signing/public/{raw_token}/sign",
+        json={
+            "consent_given": True,
+            "signature_data_url": prev["data_url"],
+            "page_index": 0,
+            "x_norm": 0.3,
+            "y_norm": 0.7,
+            "width_norm": 0.25,
+            "height_norm": 0.1,
+        },
+    )
+    assert pub_sign.status_code == 200, pub_sign.text
+    seal_sha256 = pub_sign.json()["seal_sha256"]
+    assert seal_sha256 and len(seal_sha256) == 64
+
+    # Public Verify endpoint
+    v_ok = client.post("/api/v1/verify", json={"sha256_hash": seal_sha256})
+    assert v_ok.status_code == 200
+    assert v_ok.json()["verified"] is True
+    assert v_ok.json()["document_title"] == "seal_contract"
+
+    v_bad = client.post("/api/v1/verify", json={"sha256_hash": "0" * 64})
+    assert v_bad.status_code == 200
+    assert v_bad.json()["verified"] is False
+
+    # Audit Certificate PDF
+    cert = client.get(f"/api/v1/documents/{doc_id}/audit-certificate", headers=hdrs)
+    assert cert.status_code == 200
+    assert cert.content.startswith(b"%PDF-")

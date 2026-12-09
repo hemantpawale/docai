@@ -22,6 +22,7 @@ from app.models import (
 from app.services.ai_service import select_ai_provider
 from app.services.ocr_service import analyze_document_ocr_and_placement, detect_overlapping_elements
 from app.services.pdf_service import compose_final_pdf
+from app.services.seal_service import compute_pdf_seal
 from app.services.storage_service import get_storage_service
 
 logger = logging.getLogger(__name__)
@@ -173,6 +174,7 @@ def run_export_job_sync(db: Session, job_id: str) -> ExportJob:
         if job.flattened:
             note += " (flattened output to deter casual editing; not tamper-proof cryptographic signing)"
 
+        seal_sha256, seal_signature = compute_pdf_seal(out_pdf)
         version = DocumentVersion(
             document_id=doc.id,
             version_number=next_version,
@@ -183,6 +185,8 @@ def run_export_job_sync(db: Session, job_id: str) -> ExportJob:
             signing_type="visual_electronic",
             note=note,
             snapshot_elements=el_payloads,
+            seal_sha256=seal_sha256,
+            seal_signature=seal_signature,
         )
         db.add(version)
         db.flush()
