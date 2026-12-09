@@ -296,7 +296,7 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
     ]);
     expect(exportResp.status()).toBe(200);
     const expData = await exportResp.json();
-    expect(new URL(expData.download_url).searchParams.get("filename")).toBe("Signed Contract Final_signed.pdf");
+    expect(new URL(expData.download_url, "http://localhost").searchParams.get("filename")).toBe("Signed Contract Final_signed.pdf");
     const pdfDl = await page.request.get(expData.download_url);
     expect((await pdfDl.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
 

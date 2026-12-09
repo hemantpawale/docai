@@ -342,6 +342,21 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
     }
   };
 
+  const handleDeleteAsset = async (kind: "signature" | "stamp", id: string) => {
+    try {
+      const endpoint = kind === "signature" ? `/signatures/${id}` : `/stamps/${id}`;
+      await apiRequest(endpoint, { method: "DELETE" });
+      if (kind === "signature") {
+        setSignatures((prev) => prev.filter((s) => s.id !== id));
+      } else {
+        setStamps((prev) => prev.filter((s) => s.id !== id));
+      }
+      pushToast(`Deleted ${kind}`, "info");
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : `Failed to delete ${kind}`, "error");
+    }
+  };
+
   const placeAssetOnPage = (asset: TransparentAsset, kind: "signature" | "stamp", pageIndex: number, xNorm = 0.35, yNorm = 0.65) => {
     if (!doc) return;
     const pageMeta = doc.pages[pageIndex] || doc.pages[0];
@@ -720,21 +735,40 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
                   </Link>
                 ) : (
                   signatures.map((sig) => (
-                    <button
+                    <div
                       key={sig.id}
-                      type="button"
-                      disabled={!sig.alpha_verified}
-                      onClick={() => placeAssetOnPage(sig, "signature", store.currentPage)}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] p-2.5 text-left hover:border-[#4F46E5] space-y-1.5 cursor-pointer disabled:opacity-50"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] p-2.5 hover:border-[#4F46E5] space-y-1.5"
                     >
-                      <div className="h-14 rounded transparency-checkerboard flex items-center justify-center p-1.5">
-                        <img src={sig.thumbnail_url} alt={sig.name} className="max-h-full max-w-full object-contain" />
+                      <button
+                        type="button"
+                        disabled={!sig.alpha_verified}
+                        onClick={() => placeAssetOnPage(sig, "signature", store.currentPage)}
+                        className="w-full text-left cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="h-14 rounded transparency-checkerboard flex items-center justify-center p-1.5">
+                          <img src={toSameOriginAssetUrl(sig.thumbnail_url)} alt={sig.name} className="max-h-full max-w-full object-contain" />
+                        </div>
+                      </button>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <button
+                          type="button"
+                          disabled={!sig.alpha_verified}
+                          onClick={() => placeAssetOnPage(sig, "signature", store.currentPage)}
+                          className="font-medium truncate text-left flex-1 cursor-pointer hover:text-[#4F46E5]"
+                        >
+                          {sig.name}
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete signature"
+                          aria-label={`Delete ${sig.name}`}
+                          onClick={() => handleDeleteAsset("signature", sig.id)}
+                          className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-[#DC2626] cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium truncate">{sig.name}</span>
-                        <PenTool className="h-3.5 w-3.5 text-[#4F46E5] shrink-0" />
-                      </div>
-                    </button>
+                    </div>
                   ))
                 )}
               </>
@@ -764,21 +798,40 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
                   </Link>
                 ) : (
                   stamps.map((stp) => (
-                    <button
+                    <div
                       key={stp.id}
-                      type="button"
-                      disabled={!stp.alpha_verified}
-                      onClick={() => placeAssetOnPage(stp, "stamp", store.currentPage)}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] p-2.5 text-left hover:border-[#4F46E5] space-y-1.5 cursor-pointer disabled:opacity-50"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] p-2.5 hover:border-[#4F46E5] space-y-1.5"
                     >
-                      <div className="h-16 rounded transparency-checkerboard flex items-center justify-center p-1.5">
-                        <img src={stp.thumbnail_url} alt={stp.name} className="max-h-full max-w-full object-contain" />
+                      <button
+                        type="button"
+                        disabled={!stp.alpha_verified}
+                        onClick={() => placeAssetOnPage(stp, "stamp", store.currentPage)}
+                        className="w-full text-left cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="h-16 rounded transparency-checkerboard flex items-center justify-center p-1.5">
+                          <img src={toSameOriginAssetUrl(stp.thumbnail_url)} alt={stp.name} className="max-h-full max-w-full object-contain" />
+                        </div>
+                      </button>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <button
+                          type="button"
+                          disabled={!stp.alpha_verified}
+                          onClick={() => placeAssetOnPage(stp, "stamp", store.currentPage)}
+                          className="font-medium truncate text-left flex-1 cursor-pointer hover:text-[#4F46E5]"
+                        >
+                          {stp.name}
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete stamp"
+                          aria-label={`Delete ${stp.name}`}
+                          onClick={() => handleDeleteAsset("stamp", stp.id)}
+                          className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-[#DC2626] cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium truncate">{stp.name}</span>
-                        <Stamp className="h-3.5 w-3.5 text-[#4F46E5] shrink-0" />
-                      </div>
-                    </button>
+                    </div>
                   ))
                 )}
               </>

@@ -89,7 +89,8 @@ export async function apiRequest<T>(
   if (resp.status === 204) {
     return undefined as T;
   }
-  return (await resp.json()) as T;
+  const data = await resp.json();
+  return rewriteSignedUrls(data) as T;
 }
 
 export function uploadWithProgress<T>(
@@ -117,7 +118,7 @@ export function uploadWithProgress<T>(
       try {
         const parsed = JSON.parse(xhr.responseText || "{}");
         if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(parsed as T);
+          resolve(rewriteSignedUrls(parsed) as T);
         } else {
           const e = parsed?.error || {};
           reject(new ApiError(e.code || `HTTP_${xhr.status}`, e.message || "Upload failed", xhr.status, e.details));
@@ -141,6 +142,23 @@ export function toSameOriginAssetUrl(url: string): string {
     }
   }
   return url;
+}
+
+function rewriteSignedUrls(val: unknown): unknown {
+  if (!API_BASE.startsWith("/")) return val;
+  if (typeof val === "string") {
+    const idx = val.indexOf("/api/v1/storage/signed");
+    return idx !== -1 ? val.slice(idx) : val;
+  }
+  if (Array.isArray(val)) return val.map(rewriteSignedUrls);
+  if (val && typeof val === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      out[k] = rewriteSignedUrls(v);
+    }
+    return out;
+  }
+  return val;
 }
 
 export { API_BASE };
