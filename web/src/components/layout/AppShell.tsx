@@ -31,17 +31,35 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, initialized, loading, logout, ensureGuestSession } = useAuthStore();
+  const { user, initialized, loading, guestAttempted, authError, logout, ensureGuestSession } = useAuthStore();
   const { theme, setTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   React.useEffect(() => {
-    if (initialized && !loading && !user) {
+    if (initialized && !loading && !user && !guestAttempted) {
       ensureGuestSession();
     }
-  }, [initialized, loading, user, ensureGuestSession]);
+  }, [initialized, loading, user, guestAttempted, ensureGuestSession]);
 
   if (!initialized || !user) {
+    if (initialized && !loading && guestAttempted && authError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] p-4">
+          <div className="max-w-md w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center space-y-4">
+            <h1 className="text-lg font-bold">Workspace Server Unavailable</h1>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {authError}. Please make sure the DocSeal backend API is running and reachable.
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <Button onClick={() => ensureGuestSession()}>Retry</Button>
+              <Link href="/login" className="text-sm font-medium text-[#4F46E5] underline">
+                Sign in
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)]">
         <div className="flex flex-col items-center gap-3">

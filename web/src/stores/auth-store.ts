@@ -31,6 +31,8 @@ interface AuthState {
   user: AuthUser | null;
   loading: boolean;
   initialized: boolean;
+  guestAttempted: boolean;
+  authError: string | null;
   fetchMe: () => Promise<AuthUser | null>;
   ensureGuestSession: () => Promise<AuthUser | null>;
   setAuth: (user: AuthUser, accessToken?: string) => void;
@@ -43,6 +45,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   loading: false,
   initialized: false,
+  guestAttempted: false,
+  authError: null,
 
   fetchMe: async () => {
     set({ loading: true });
@@ -50,7 +54,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const res = await apiRequest<{ authenticated: boolean; user: AuthUser | null }>("/auth/session", {
         skipAuthRetry: true,
       });
-      set({ user: res.user, loading: false, initialized: true });
+      set({ user: res.user, loading: false, initialized: true, authError: null });
       return res.user;
     } catch {
       set({ user: null, loading: false, initialized: true });
@@ -61,17 +65,21 @@ export const useAuthStore = create<AuthState>((set) => ({
   ensureGuestSession: async () => {
     if (pendingGuestPromise) return pendingGuestPromise;
     pendingGuestPromise = (async () => {
-      set({ loading: true });
+      set({ loading: true, guestAttempted: true, authError: null });
       try {
         const res = await apiRequest<{ user: AuthUser; access_token?: string }>("/auth/guest", {
           method: "POST",
           body: JSON.stringify({}),
         });
         if (res.access_token) setAccessToken(res.access_token);
-        set({ user: res.user, loading: false, initialized: true });
+        set({ user: res.user, loading: false, initialized: true, authError: null });
         return res.user;
-      } catch {
-        set({ loading: false, initialized: true });
+      } catch (err) {
+        set({
+          loading: false,
+          initialized: true,
+          authError: err instanceof Error ? err.message : "Could not connect to DocSeal backend",
+        });
         return null;
       } finally {
         pendingGuestPromise = null;
@@ -82,7 +90,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   setAuth: (user, accessToken) => {
     if (accessToken) setAccessToken(accessToken);
-    set({ user, initialized: true, loading: false });
+    set({ user, initialized: true, loading: false, authError: null });
   },
 
   logout: async () => {
