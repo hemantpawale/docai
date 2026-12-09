@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Eraser, PenTool, Stamp, Type, UploadCloud, X } from "lucide-react";
-import { apiRequest } from "@/lib/api";
+import { Check, Eraser, Loader2, PenTool, Stamp, Type, UploadCloud, X } from "lucide-react";
+import { uploadWithProgress } from "@/lib/api";
 import { Button, Input } from "@/components/ui/primitives";
 import { useToast } from "@/components/providers";
 
@@ -71,6 +71,141 @@ export function renderStampToTransparentPng(
   return { data_url: canvas.toDataURL("image/png"), width_px: w, height_px: h };
 }
 
+function useTransparentUpload(
+  kind: "signature" | "stamp",
+  onSuccess: (asset: SessionAssetResult) => void
+) {
+  const { pushToast } = useToast();
+  const [uploading, setUploading] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const [stage, setStage] = useState<"uploading" | "processing">("uploading");
+  const [progress, setProgress] = useState(0);
+
+  const handleUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    setFileName(file.name);
+    setStage("uploading");
+    setProgress(12);
+
+    const pulseTimer = window.setInterval(() => {
+      setProgress((prev) => {
+        if (prev < 55) return prev;
+        return prev < 92 ? prev + 3 : prev;
+      });
+    }, 350);
+
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await uploadWithProgress<{ width_px: number; height_px: number; data_url: string }>(
+        "/signatures/transparent-preview",
+        fd,
+        (pct) => {
+          if (pct >= 100) {
+            setStage("processing");
+            setProgress((prev) => Math.max(prev, 65));
+          } else {
+            setStage("uploading");
+            setProgress(Math.max(12, Math.round(pct * 0.55)));
+          }
+        }
+      );
+      setProgress(100);
+      onSuccess({
+        kind,
+        name: file.name.replace(/\.[^/.]+$/, "") || (kind === "signature" ? "Signature" : "Stamp"),
+        data_url: res.data_url,
+        width_px: res.width_px,
+        height_px: res.height_px,
+      });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Could not process image", "error");
+    } finally {
+      window.clearInterval(pulseTimer);
+      setUploading(false);
+      setProgress(0);
+    }
+  };
+
+  return { uploading, fileName, stage, progress, handleUpload };
+}
+
+function ImageUploadProgressBox({
+  uploading,
+  fileName,
+  stage,
+  progress,
+  idleTitle,
+  idleSubtitle,
+  onFileSelect,
+}: {
+  uploading: boolean;
+  fileName: string;
+  stage: "uploading" | "processing";
+  progress: number;
+  idleTitle: string;
+  idleSubtitle: string;
+  onFileSelect: (file: File | undefined) => void;
+}) {
+  if (uploading) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="rounded-xl border-2 border-[#4F46E5]/50 bg-[#4F46E5]/5 p-5 flex flex-col items-center gap-3 text-center cursor-wait"
+      >
+        <div className="h-11 w-11 rounded-full bg-[#4F46E5]/15 flex items-center justify-center text-[#4F46E5]">
+          <Loader2 className="h-6 w-6 animate-spin" />
+        </div>
+        <div className="space-y-0.5 max-w-full">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
+            {stage === "uploading" ? "Uploading image..." : "Removing background & extracting ink..."}
+          </p>
+          <p className="text-xs text-[var(--text-muted)] truncate max-w-[280px] mx-auto">
+            {fileName} · {progress}%
+          </p>
+        </div>
+        <div className="w-full max-w-xs h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+          <div
+            className="h-full bg-[#4F46E5] rounded-full transition-all duration-300"
+            style={{ width: `${Math.max(10, progress)}%` }}
+          />
+        </div>
+        <div className="flex items-center gap-2 text-[11px] font-medium">
+          <span className={stage === "uploading" ? "text-[#4F46E5] font-semibold" : "text-[#16A34A]"}>
+            1. Upload
+          </span>
+          <span className="text-[var(--text-muted)]">→</span>
+          <span className={stage === "processing" ? "text-[#4F46E5] font-semibold animate-pulse" : "text-[var(--text-muted)]"}>
+            2. Remove BG
+          </span>
+          <span className="text-[var(--text-muted)]">→</span>
+          <span className="text-[var(--text-muted)]">3. Transparent PNG</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <label className="rounded-xl border-2 border-dashed border-[var(--border-subtle)] hover:border-[#4F46E5] p-6 text-center flex flex-col items-center gap-2 cursor-pointer transition-colors">
+      <UploadCloud className="h-7 w-7 text-[#4F46E5]" />
+      <span className="text-sm font-semibold">{idleTitle}</span>
+      <span className="text-xs text-[var(--text-muted)]">{idleSubtitle}</span>
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          onFileSelect(f);
+        }}
+      />
+    </label>
+  );
+}
+
 export function SessionSignatureModal({
   onSelect,
   onClose,
@@ -83,7 +218,13 @@ export function SessionSignatureModal({
   const [inkColor, setInkColor] = useState("#0F172A");
   const [typedText, setTypedText] = useState("");
   const [fontStyle, setFontStyle] = useState<"serif_italic" | "script" | "modern">("serif_italic");
-  const [uploading, setUploading] = useState(false);
+  const sigUpload = useTransparentUpload("signature", (asset) => {
+    if (onSelect) onSelect(asset);
+    else {
+      pushToast("Transparent signature ready (session-only)", "success");
+      onClose();
+    }
+  });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -156,34 +297,7 @@ export function SessionSignatureModal({
     }
   };
 
-  const handleUpload = async (file: File | undefined) => {
-    if (!file) return;
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await apiRequest<{ width_px: number; height_px: number; data_url: string }>(
-        "/signatures/transparent-preview",
-        { method: "POST", body: fd }
-      );
-      const asset: SessionAssetResult = {
-        kind: "signature",
-        name: file.name.replace(/\.[^/.]+$/, "") || "Signature",
-        data_url: res.data_url,
-        width_px: res.width_px,
-        height_px: res.height_px,
-      };
-      if (onSelect) onSelect(asset);
-      else {
-        pushToast("Transparent signature ready (session-only)", "success");
-        onClose();
-      }
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Could not process image", "error");
-    } finally {
-      setUploading(false);
-    }
-  };
+  const handleUpload = sigUpload.handleUpload;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-center justify-center md:p-4">
@@ -351,26 +465,15 @@ export function SessionSignatureModal({
 
         {tab === "upload" && (
           <div className="space-y-3">
-            <label className="rounded-xl border-2 border-dashed border-[var(--border-subtle)] hover:border-[#4F46E5] p-6 text-center flex flex-col items-center gap-2 cursor-pointer">
-              <UploadCloud className="h-7 w-7 text-[#4F46E5]" />
-              <span className="text-sm font-semibold">
-                {uploading ? "Removing background..." : "Upload PNG, JPG, or WEBP"}
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">
-                Background stripped automatically into transparent PNG (not saved to library)
-              </span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                disabled={uploading}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  handleUpload(f);
-                }}
-              />
-            </label>
+            <ImageUploadProgressBox
+              uploading={sigUpload.uploading}
+              fileName={sigUpload.fileName}
+              stage={sigUpload.stage}
+              progress={sigUpload.progress}
+              idleTitle="Upload PNG, JPG, or WEBP"
+              idleSubtitle="Background stripped automatically into transparent PNG (not saved to library)"
+              onFileSelect={handleUpload}
+            />
           </div>
         )}
       </div>
@@ -390,7 +493,13 @@ export function SessionStampModal({
   const [customText, setCustomText] = useState("APPROVED");
   const [customShape, setCustomShape] = useState<"round" | "rectangle" | "oval">("rectangle");
   const [customColor, setCustomColor] = useState("#16A34A");
-  const [uploading, setUploading] = useState(false);
+  const stampUpload = useTransparentUpload("stamp", (asset) => {
+    if (onSelect) onSelect(asset);
+    else {
+      pushToast("Transparent stamp ready (session-only)", "success");
+      onClose();
+    }
+  });
 
   const pickPreset = (p: (typeof PRESET_STAMPS)[number]) => {
     const rendered = renderStampToTransparentPng(p.label, p.shape, p.color);
@@ -420,34 +529,7 @@ export function SessionStampModal({
     }
   };
 
-  const handleUpload = async (file: File | undefined) => {
-    if (!file) return;
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await apiRequest<{ width_px: number; height_px: number; data_url: string }>(
-        "/signatures/transparent-preview",
-        { method: "POST", body: fd }
-      );
-      const asset: SessionAssetResult = {
-        kind: "stamp",
-        name: file.name.replace(/\.[^/.]+$/, "") || "Stamp",
-        data_url: res.data_url,
-        width_px: res.width_px,
-        height_px: res.height_px,
-      };
-      if (onSelect) onSelect(asset);
-      else {
-        pushToast("Transparent stamp ready (session-only)", "success");
-        onClose();
-      }
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Could not process image", "error");
-    } finally {
-      setUploading(false);
-    }
-  };
+  const handleUpload = stampUpload.handleUpload;
 
   const customPreview = renderStampToTransparentPng(customText, customShape, customColor);
 
@@ -557,26 +639,15 @@ export function SessionStampModal({
 
         {tab === "upload" && (
           <div className="space-y-3">
-            <label className="rounded-xl border-2 border-dashed border-[var(--border-subtle)] hover:border-[#4F46E5] p-6 text-center flex flex-col items-center gap-2 cursor-pointer">
-              <UploadCloud className="h-7 w-7 text-[#4F46E5]" />
-              <span className="text-sm font-semibold">
-                {uploading ? "Removing background..." : "Upload Stamp PNG, JPG, or WEBP"}
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">
-                Background stripped automatically into transparent PNG (session-only)
-              </span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                disabled={uploading}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  handleUpload(f);
-                }}
-              />
-            </label>
+            <ImageUploadProgressBox
+              uploading={stampUpload.uploading}
+              fileName={stampUpload.fileName}
+              stage={stampUpload.stage}
+              progress={stampUpload.progress}
+              idleTitle="Upload Stamp PNG, JPG, or WEBP"
+              idleSubtitle="Background stripped automatically into transparent PNG (session-only)"
+              onFileSelect={handleUpload}
+            />
           </div>
         )}
       </div>
