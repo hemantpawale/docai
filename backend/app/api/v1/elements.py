@@ -123,6 +123,10 @@ def sync_document_elements(
 
     doc.optimistic_version += 1
     doc.last_edited_at = datetime.now(timezone.utc)
+    if payload.mark_signed is True:
+        doc.status = "signed"
+    elif payload.mark_signed is False:
+        doc.status = "draft"
     record_audit(
         db,
         actor_id=user.id,

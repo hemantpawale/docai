@@ -1,6 +1,10 @@
-import { DocumentEditorWorkspace } from "@/components/editor/DocumentEditorWorkspace";
+"use client";
 
-export default async function EditorPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  return <DocumentEditorWorkspace documentId={id} />;
+import React from "react";
+import { useParams } from "next/navigation";
+import { DocumentWorkspace } from "@/components/documents/DocumentWorkspace";
+
+export default function EditorRoutePage() {
+  const params = useParams<{ id: string }>();
+  return <DocumentWorkspace initialDocId={params?.id || null} />;
 }

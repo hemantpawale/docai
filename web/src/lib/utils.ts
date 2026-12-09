@@ -24,3 +24,21 @@ export function formatDate(iso?: string | null): string {
     return iso;
   }
 }
+
+export function formatRelativeTime(iso?: string | null): string {
+  if (!iso) return "—";
+  try {
+    const diffMs = Date.now() - new Date(iso).getTime();
+    const sec = Math.max(0, Math.floor(diffMs / 1000));
+    if (sec < 60) return "Just now";
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m ago`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr}h ago`;
+    const days = Math.floor(hr / 24);
+    if (days < 30) return `${days}d ago`;
+    return formatDate(iso);
+  } catch {
+    return iso;
+  }
+}

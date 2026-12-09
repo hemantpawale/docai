@@ -48,6 +48,7 @@ class Document(Base, TimestampMixin):
     has_digital_signature: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     digital_signature_info: Mapped[Optional[dict]] = mapped_column(JsonType, nullable=True)
     is_password_protected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    password_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     optimistic_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     current_version_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)

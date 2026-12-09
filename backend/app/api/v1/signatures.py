@@ -46,6 +46,27 @@ def _serialize_sig(sig: SignatureAsset, storage) -> dict:
     }
 
 
+@router.post("/transparent-preview")
+async def transparent_preview_stateless(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Stateless background removal returning verified RGBA PNG data URL for session-only use."""
+    _ = user
+    raw = await file.read()
+    validate_asset_image_upload(file.filename or "asset.png", raw)
+    result = process_transparent_asset(raw)
+    b64 = base64.b64encode(result.processed_png).decode("ascii")
+    return {
+        "width_px": result.width_px,
+        "height_px": result.height_px,
+        "alpha_verified": result.alpha_verified,
+        "confidence": result.confidence_score,
+        "processing_status": result.status,
+        "data_url": f"data:image/png;base64,{b64}",
+    }
+
+
 @router.get("")
 def list_signatures(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     storage = get_storage_service()

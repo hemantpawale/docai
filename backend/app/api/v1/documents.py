@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import io
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 import pymupdf as fitz
@@ -15,6 +15,7 @@ from app.api.deps import assert_document_access, get_client_ip, get_current_user
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.exceptions import AppError
+from app.core.security import hash_password, verify_password
 from app.models import (
     AuditLog,
     Document,
@@ -30,7 +31,7 @@ from app.models import (
     SystemConfig,
     UsageRecord,
 )
-from app.schemas import DocumentUpdate, ExportRequest
+from app.schemas import BulkTrashRequest, DocumentUnlockRequest, DocumentUpdate, ExportRequest
 from app.services.audit_service import record_audit
 from app.services.document_service import validate_document_upload
 from app.services.pdf_service import (
@@ -46,6 +47,11 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 
 
 def _serialize_doc_summary(doc: Document, storage) -> dict:
+    days_remaining = None
+    if doc.is_deleted and doc.deleted_at:
+        del_at = doc.deleted_at if doc.deleted_at.tzinfo else doc.deleted_at.replace(tzinfo=timezone.utc)
+        elapsed = (datetime.now(timezone.utc) - del_at).days
+        days_remaining = max(0, 30 - elapsed)
     return {
         "id": doc.id,
         "title": doc.title,
@@ -56,15 +62,29 @@ def _serialize_doc_summary(doc: Document, storage) -> dict:
         "page_count": doc.page_count,
         "has_digital_signature": doc.has_digital_signature,
         "digital_signature_info": doc.digital_signature_info,
+        "is_password_protected": doc.is_password_protected,
         "current_version_number": doc.current_version_number,
         "optimistic_version": doc.optimistic_version,
         "thumbnail_url": storage.generate_signed_url(doc.thumbnail_key) if doc.thumbnail_key else None,
         "is_deleted": doc.is_deleted,
         "deleted_at": doc.deleted_at,
+        "days_remaining": days_remaining,
         "last_edited_at": doc.last_edited_at,
         "created_at": doc.created_at,
         "updated_at": doc.updated_at,
     }
+
+
+def _purge_document_storage(doc: Document, storage) -> None:
+    storage.delete_object(doc.original_storage_key)
+    storage.delete_object(doc.pdf_storage_key)
+    if doc.thumbnail_key:
+        storage.delete_object(doc.thumbnail_key)
+    for p in doc.pages:
+        if p.thumbnail_key:
+            storage.delete_object(p.thumbnail_key)
+    for v in doc.versions:
+        storage.delete_object(v.storage_key)
 
 
 @router.get("/dashboard")
@@ -148,6 +168,22 @@ def list_documents(
     db: Session = Depends(get_db),
 ) -> dict:
     storage = get_storage_service()
+    if trash:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+        expired = db.scalars(
+            select(Document).where(
+                Document.owner_id == user.id,
+                Document.is_deleted.is_(True),
+                Document.deleted_at.is_not(None),
+                Document.deleted_at <= cutoff,
+            )
+        ).all()
+        if expired:
+            for exp_doc in expired:
+                _purge_document_storage(exp_doc, storage)
+                db.delete(exp_doc)
+            db.commit()
+
     stmt = select(Document).where(Document.owner_id == user.id, Document.is_deleted.is_(trash))
     if status_filter:
         stmt = stmt.where(Document.status == status_filter)
@@ -168,6 +204,7 @@ async def upload_documents(
     request: Request,
     files: List[UploadFile] = File(...),
     pdf_password: Optional[str] = Form(default=None),
+    doc_password: Optional[str] = Form(default=None),
     allow_duplicate: bool = Form(default=True),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -225,7 +262,8 @@ async def upload_documents(
             page_count=len(pages_meta),
             has_digital_signature=has_dsig,
             digital_signature_info=dsig_info,
-            is_password_protected=bool(pdf_password),
+            is_password_protected=bool(pdf_password or (doc_password and doc_password.strip())),
+            password_hash=hash_password(doc_password.strip()) if doc_password and doc_password.strip() else None,
         )
         db.add(doc)
         db.flush()
@@ -377,6 +415,50 @@ def update_document(doc_id: str, payload: DocumentUpdate, user: User = Depends(g
     return _serialize_doc_summary(doc, get_storage_service())
 
 
+@router.post("/{doc_id}/unlock")
+def unlock_document(
+    doc_id: str,
+    payload: DocumentUnlockRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    doc = assert_document_access(db, doc_id, user)
+    if doc.password_hash and not verify_password(payload.password, doc.password_hash):
+        raise AppError("INVALID_DOCUMENT_PASSWORD", "Incorrect document password.", 403)
+    return {"unlocked": True, "id": doc.id}
+
+
+@router.post("/bulk-trash")
+def bulk_trash_documents(
+    payload: BulkTrashRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    now = datetime.now(timezone.utc)
+    docs = db.scalars(
+        select(Document).where(Document.owner_id == user.id, Document.id.in_(payload.document_ids), Document.is_deleted.is_(False))
+    ).all()
+    for d in docs:
+        d.is_deleted = True
+        d.deleted_at = now
+    db.commit()
+    return {"status": "trashed", "count": len(docs)}
+
+
+@router.post("/trash/empty")
+def empty_trash(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    storage = get_storage_service()
+    trashed = db.scalars(
+        select(Document).where(Document.owner_id == user.id, Document.is_deleted.is_(True))
+    ).all()
+    count = len(trashed)
+    for d in trashed:
+        _purge_document_storage(d, storage)
+        db.delete(d)
+    db.commit()
+    return {"status": "emptied", "count": count}
+
+
 @router.delete("/{doc_id}")
 def soft_delete_document(doc_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     doc = assert_document_access(db, doc_id, user, require_edit=True)
@@ -407,15 +489,7 @@ def permanent_delete_document(doc_id: str, user: User = Depends(get_current_user
     if doc.owner_id != user.id:
         raise AppError("FORBIDDEN", "Only the owner can permanently delete this document.", 403)
     storage = get_storage_service()
-    storage.delete_object(doc.original_storage_key)
-    storage.delete_object(doc.pdf_storage_key)
-    if doc.thumbnail_key:
-        storage.delete_object(doc.thumbnail_key)
-    for p in doc.pages:
-        if p.thumbnail_key:
-            storage.delete_object(p.thumbnail_key)
-    for v in doc.versions:
-        storage.delete_object(v.storage_key)
+    _purge_document_storage(doc, storage)
     db.delete(doc)
     record_audit(db, actor_id=user.id, resource_type="document", resource_id=doc_id, action="document.deleted_permanently")
     db.commit()
@@ -549,6 +623,7 @@ def export_document(
     else:
         download_url = storage.generate_signed_url(job.output_storage_key, inline=False, filename=f"{doc.title}_signed.pdf")
 
+    doc.status = "exported"
     ym = datetime.now(timezone.utc).strftime("%Y-%m")
     usage = db.scalar(select(UsageRecord).where(UsageRecord.user_id == user.id, UsageRecord.period_ym == ym))
     if usage:

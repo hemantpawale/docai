@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 class DocumentUpdate(BaseModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=255)
-    status: Optional[str] = Field(default=None, pattern="^(draft|pending_signature|partially_signed|signed)$")
+    status: Optional[str] = Field(default=None, pattern="^(draft|pending_signature|partially_signed|signed|exported)$")
 
 
 class DocumentElementInput(BaseModel):
@@ -30,7 +30,16 @@ class DocumentElementInput(BaseModel):
 
 class ElementsBatchSyncRequest(BaseModel):
     expected_optimistic_version: Optional[int] = None
+    mark_signed: Optional[bool] = None
     elements: List[DocumentElementInput]
+
+
+class BulkTrashRequest(BaseModel):
+    document_ids: List[str] = Field(min_length=1)
+
+
+class DocumentUnlockRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=255)
 
 
 class ExportRequest(BaseModel):

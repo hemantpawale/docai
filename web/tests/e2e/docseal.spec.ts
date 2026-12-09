@@ -1,6 +1,4 @@
 import { expect, test } from "@playwright/test";
-import fs from "node:fs";
-import path from "node:path";
 
 const VIEWPORTS = [320, 375, 390, 768, 1024, 1440];
 
@@ -28,8 +26,8 @@ function createSamplePdfBuffer(): Buffer {
   return Buffer.from(body, "utf-8");
 }
 
-test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification", () => {
-  test("Landing & auth pages have zero horizontal overflow across all 6 viewports and pass console hygiene", async ({ page }) => {
+test.describe("DocSeal AI Single-Screen App & Cross-Viewport Verification", () => {
+  test("Core routes have zero horizontal overflow across 6 viewports and slim 56px top nav", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
     page.on("console", (msg) => {
@@ -38,277 +36,124 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
 
     for (const width of VIEWPORTS) {
       await page.setViewportSize({ width, height: 800 });
-      await page.goto("/");
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      expect(hasOverflow, `Horizontal overflow at ${width}px on /`).toBe(false);
-
-      await page.goto("/login");
-      await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible();
-      const loginOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      expect(loginOverflow, `Horizontal overflow at ${width}px on /login`).toBe(false);
+      for (const route of ["/documents", "/signatures", "/stamps", "/trash", "/login"]) {
+        await page.goto(route);
+        await page.waitForLoadState("networkidle");
+        const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        expect(hasOverflow, `Horizontal overflow at ${width}px on ${route}`).toBe(false);
+        if (route !== "/login") {
+          const headerHeight = await page.locator("header").first().evaluate((el) => el.getBoundingClientRect().height);
+          expect(headerHeight, `Top bar exceeded 56px on ${route}`).toBeLessThanOrEqual(56);
+        }
+      }
     }
 
     expect(errors).toEqual([]);
   });
 
-  test("Full E2E: register, create signature & stamp, upload PDF, place anywhere, refresh, logout/login, export PDF, trash", async ({ page }) => {
+  test("Single-screen workflow: upload -> inline sign & stamp -> save -> reload -> export -> trash -> restore -> empty trash", async ({
+    page,
+    request,
+  }) => {
     const serverErrors: string[] = [];
     page.on("response", (res) => {
       if (res.status() >= 500) serverErrors.push(`${res.status()} ${res.url()}`);
     });
 
-    const email = `e2e_${Date.now()}@example.com`;
-    const password = "E2EPassword#2026";
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/documents");
+    await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
 
-    // 1. Register via UI -> lands on /documents
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/register");
-    await page.getByLabel(/full name/i).fill("E2E Signer");
-    await page.getByLabel(/work or personal email/i).fill(email);
-    await page.getByLabel(/password/i).fill(password);
-    await page.getByRole("button", { name: /create account/i }).click();
+    // Verify theme toggle works
+    const themeBtn = page.getByRole("button", { name: "Toggle color theme" });
+    await themeBtn.click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await themeBtn.click();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
 
-    await page.waitForURL("**/documents");
-    await expect(page.getByRole("heading", { name: "Document", exact: true })).toBeVisible();
-
-    // 2. Create typed signature via UI
-    await page.goto("/signatures");
-    await page.getByRole("button", { name: /create signature/i }).first().click();
-    await page.getByRole("button", { name: /type/i }).click();
-    await page.getByLabel(/type your signature text/i).fill("E. Signer");
-    await page.getByRole("checkbox").check();
-    await page.getByRole("button", { name: /save verified signature/i }).click();
-    await expect(page.getByText("RGBA Verified")).toBeVisible();
-
-    // 3. Upload stamp via UI
-    const stampFixture = path.join(process.cwd(), "tests", "e2e", "tmp-stamp.png");
-    fs.mkdirSync(path.dirname(stampFixture), { recursive: true });
-    const zlib = await import("node:zlib");
-    const makePng = (w: number, h: number) => {
-      const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-      const crcTable = new Uint32Array(256).map((_, n) => {
-        let c = n;
-        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-        return c >>> 0;
-      });
-      const crc32 = (b: Buffer) => {
-        let c = 0xffffffff;
-        for (const byte of b) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
-        return (c ^ 0xffffffff) >>> 0;
-      };
-      const chunk = (type: string, data: Buffer) => {
-        const t = Buffer.from(type, "ascii");
-        const len = Buffer.alloc(4);
-        len.writeUInt32BE(data.length, 0);
-        const crc = Buffer.alloc(4);
-        crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
-        return Buffer.concat([len, t, data, crc]);
-      };
-      const ihdr = Buffer.alloc(13);
-      ihdr.writeUInt32BE(w, 0);
-      ihdr.writeUInt32BE(h, 4);
-      ihdr[8] = 8;
-      ihdr[9] = 2;
-      const raw = Buffer.alloc(h * (1 + w * 3));
-      for (let y = 0; y < h; y++) {
-        raw[y * (1 + w * 3)] = 0;
-        for (let x = 0; x < w; x++) {
-          const isRing = x >= 6 && x <= w - 7 && y >= 6 && y <= h - 7 && (x < 10 || x > w - 11 || y < 10 || y > h - 11);
-          const idx = y * (1 + w * 3) + 1 + x * 3;
-          raw[idx] = isRing ? 200 : 255;
-          raw[idx + 1] = isRing ? 20 : 255;
-          raw[idx + 2] = isRing ? 20 : 255;
-        }
-      }
-      return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-    };
-    fs.writeFileSync(stampFixture, makePng(48, 48));
-
-    await page.goto("/stamps");
-    await page.getByRole("button", { name: /upload stamp/i }).first().click();
-    await page.locator('input[type="file"]').setInputFiles(stampFixture);
-    await page.getByRole("checkbox").check();
-    await page.getByRole("button", { name: /upload & process/i }).click();
-    await expect(page.getByText(/Transparency Verification/i)).toBeVisible();
-    await page.getByRole("button", { name: /approve transparent asset/i }).click();
-    await expect(page.getByText("Authorized Company Seal", { exact: true })).toBeVisible();
-
-    // 4. Upload multi-page PDF & auto-open editor
-    const pdfFixture = path.join(process.cwd(), "tests", "e2e", "tmp-contract.pdf");
-    fs.writeFileSync(pdfFixture, createSamplePdfBuffer());
-    await page.goto("/upload");
-    await page.locator('input[type="file"]').setInputFiles(pdfFixture);
-
-    await page.waitForURL("**/editor/**");
-    await expect(page.getByTestId("pdf-page-0")).toBeVisible();
-    await expect(page.getByTestId("pdf-page-1")).toBeVisible();
-
-    // 5. Place signature & stamp, test undo/redo, save, reload persistence, export PDF!
-    await page.getByText("My Primary Signature").first().click();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(1);
-
-    await page.getByRole("button", { name: "Stamps" }).click();
-    await page.getByText("Authorized Company Seal").first().click();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
-
-    await page.getByTitle("Undo (Ctrl+Z)").click();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(1);
-    await page.getByTitle("Redo (Ctrl+Y)").click();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
-
-    await page.getByRole("button", { name: /save/i }).first().click();
-    await expect(page.getByText("Saved")).toBeVisible();
-
-    await page.reload();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
-
-    await page.getByRole("button", { name: /finalize & export/i }).click();
-    const [exportResponse] = await Promise.all([
-      page.waitForResponse((r) => r.url().includes("/export") && r.request().method() === "POST"),
-      page.getByRole("button", { name: /download signed pdf/i }).click(),
-    ]);
-    expect(exportResponse.status()).toBe(200);
-    const exportBody = await exportResponse.json();
-    expect(exportBody.status).toBe("completed");
-    const dlResp = await page.request.get(exportBody.download_url);
-    expect(dlResp.status()).toBe(200);
-    const dlBuf = await dlResp.body();
-    expect(dlBuf.subarray(0, 5).toString("utf-8")).toBe("%PDF-");
-
-    // 6. Verify mobile & tablet responsiveness across kept routes
-    for (const w of [320, 375, 390, 768]) {
-      await page.setViewportSize({ width: w, height: 800 });
-      await page.goto("/documents");
-      await expect(page.getByRole("heading", { name: "Document", exact: true })).toBeVisible();
-      const ov = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      expect(ov, `Overflow at ${w}px on /documents`).toBe(false);
-    }
-
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/trash");
-    await expect(page.getByRole("heading", { name: "Trash", exact: true })).toBeVisible();
-
-    // Verify mobile floating + quick action grid at 390px
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: /open quick actions/i }).click();
-    await expect(page.getByRole("button", { name: "Draw Sign" })).toBeVisible();
-    await page.getByRole("button", { name: /close quick actions/i }).click();
-
-    // Verify document persists across explicit login flow
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/login");
-    await page.getByLabel(/email address/i).fill(email);
-    await page.getByLabel(/password/i).fill(password);
-    await page.getByRole("button", { name: /sign in/i }).click();
-    await page.waitForURL("**/documents");
-    await expect(page.getByText("tmp-contract")).toBeVisible();
-
-    fs.unlinkSync(stampFixture);
-    fs.unlinkSync(pdfFixture);
-    expect(serverErrors).toEqual([]);
-  });
-
-  test("Zero sign-in direct workflow: open /, upload PDF, inline transparent signature & stamp upload, resize/move, reload, mobile UI, export PDF", async ({ page }) => {
-    const serverErrors: string[] = [];
-    page.on("response", (res) => {
-      if (res.status() >= 500) serverErrors.push(`${res.status()} ${res.url()}`);
+    // 1. Upload 2-page PDF directly without sign-in -> opens inline workspace under top nav
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: "e2e-contract.pdf",
+      mimeType: "application/pdf",
+      buffer: createSamplePdfBuffer(),
     });
 
-    const zlib = await import("node:zlib");
-    const makePng = (w: number, h: number, r: number, g: number, b: number) => {
-      const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-      const crcTable = new Uint32Array(256).map((_, n) => {
-        let c = n;
-        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-        return c >>> 0;
-      });
-      const crc32 = (buf: Buffer) => {
-        let c = 0xffffffff;
-        for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
-        return (c ^ 0xffffffff) >>> 0;
-      };
-      const chunk = (type: string, data: Buffer) => {
-        const t = Buffer.from(type, "ascii");
-        const len = Buffer.alloc(4);
-        len.writeUInt32BE(data.length, 0);
-        const crc = Buffer.alloc(4);
-        crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
-        return Buffer.concat([len, t, data, crc]);
-      };
-      const ihdr = Buffer.alloc(13);
-      ihdr.writeUInt32BE(w, 0);
-      ihdr.writeUInt32BE(h, 4);
-      ihdr[8] = 8;
-      ihdr[9] = 2;
-      const raw = Buffer.alloc(h * (1 + w * 3));
-      for (let y = 0; y < h; y++) {
-        raw[y * (1 + w * 3)] = 0;
-        for (let x = 0; x < w; x++) {
-          const isInk = x >= 8 && x <= w - 9 && y >= 8 && y <= h - 9 && (x < 12 || x > w - 13 || y < 12 || y > h - 13);
-          const idx = y * (1 + w * 3) + 1 + x * 3;
-          raw[idx] = isInk ? r : 255;
-          raw[idx + 1] = isInk ? g : 255;
-          raw[idx + 2] = isInk ? b : 255;
-        }
-      }
-      return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-    };
+    await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible({ timeout: 20000 });
+    await expect(page.locator("header")).toBeVisible();
 
-    const guestSig = path.join(process.cwd(), "tests", "e2e", "tmp-guest-sig.png");
-    const guestStamp = path.join(process.cwd(), "tests", "e2e", "tmp-guest-stamp.png");
-    const guestPdf = path.join(process.cwd(), "tests", "e2e", "tmp-guest-doc.pdf");
-    fs.mkdirSync(path.dirname(guestSig), { recursive: true });
-    fs.writeFileSync(guestSig, makePng(64, 40, 15, 23, 42));
-    fs.writeFileSync(guestStamp, makePng(48, 48, 200, 20, 20));
-    fs.writeFileSync(guestPdf, createSamplePdfBuffer());
+    // 2. Insert session-only Signature via inline modal (Type tab)
+    await page.getByRole("button", { name: "Signature" }).first().click();
+    await page.getByRole("button", { name: /^Type$/i }).click();
+    await page.getByLabel(/type your signature/i).fill("E. Signer");
+    await page.getByRole("button", { name: /use signature/i }).click();
 
-    // Open / directly without signing in -> upload PDF -> auto-opens editor
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Document", exact: true })).toBeVisible();
-    await page.locator('input[type="file"]').setInputFiles(guestPdf);
-    await page.waitForURL("**/editor/**");
-    await expect(page.getByTestId("pdf-page-0")).toBeVisible();
+    // 3. Insert session-only Stamp via inline modal (Presets tab -> APPROVED)
+    await page.getByRole("button", { name: "Stamp" }).first().click();
+    await page.getByRole("button", { name: /APPROVED/i }).click();
 
-    // Inline transparent signature upload directly inside editor
-    await page.locator('label:has-text("+ Upload Signature") input[type="file"]').setInputFiles(guestSig);
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(1);
+    // 4. Save layers and verify persistence
+    const savePromise = page.waitForResponse(
+      (r) => r.url().includes("/elements") && r.request().method() === "PUT"
+    );
+    await page.getByRole("button", { name: "Save (Ctrl+S)" }).first().click();
+    const saveResp = await savePromise;
+    expect(saveResp.status()).toBe(200);
 
-    // Inline transparent stamp upload directly inside editor -> Apply to All 2 Pages
-    await page.getByRole("button", { name: "Stamps" }).click();
-    await page.locator('label:has-text("+ Upload Stamp") input[type="file"]').setInputFiles(guestStamp);
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
-    await page.getByRole("button", { name: /apply to all 2 pages/i }).click();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(3);
+    // 5. Export PDF via Export modal and verify valid %PDF- download
+    await page.getByRole("button", { name: "Export PDF" }).first().click();
+    await expect(page.getByRole("heading", { name: "Export Document" })).toBeVisible();
+    const expPromise = page.waitForResponse(
+      (r) => r.url().includes("/export") && r.request().method() === "POST"
+    );
+    await page.getByRole("button", { name: "Export PDF" }).last().click();
+    const expResp = await expPromise;
+    expect(expResp.status()).toBe(200);
+    const expBody = await expResp.json();
+    expect(expBody.download_url).toBeTruthy();
 
-    // Save & verify guest workspace + multi-page sync persists across full page reload without sign-in
-    await page.getByRole("button", { name: /save/i }).first().click();
-    await expect(page.getByText("Saved")).toBeVisible();
+    const pdfCheck = await request.get(expBody.download_url);
+    expect(pdfCheck.status()).toBe(200);
+    const pdfBuf = await pdfCheck.body();
+    expect(pdfBuf.subarray(0, 5).toString("utf-8")).toBe("%PDF-");
+
+    // 6. Close workspace -> verify table shows document -> reload -> reopen with Edit icon -> confirm layers persisted
+    await page.getByRole("button", { name: "Close Workspace" }).first().click();
+    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible();
+
     await page.reload();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(3);
+    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await page.getByRole("button", { name: "Edit" }).first().click();
+    await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible();
+    await expect(page.getByText(/Placed Items \(2\)/)).toBeVisible();
 
-    // Export final PDF with custom name
-    await page.getByRole("button", { name: /finalize & export/i }).click();
-    await page.getByLabel(/document \/ export name/i).fill("Signed Contract Final");
-    const [exportResp] = await Promise.all([
-      page.waitForResponse((r) => r.url().includes("/export") && r.request().method() === "POST"),
-      page.getByRole("button", { name: /download signed pdf/i }).click(),
-    ]);
-    expect(exportResp.status()).toBe(200);
-    const expData = await exportResp.json();
-    expect(new URL(expData.download_url, "http://localhost").searchParams.get("filename")).toBe("Signed Contract Final_signed.pdf");
-    const pdfDl = await page.request.get(expData.download_url);
-    expect((await pdfDl.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
+    // 7. Close workspace -> Move to Trash -> Trash screen -> Restore -> Trash again -> Empty Trash confirmation
+    await page.getByRole("button", { name: "Close Workspace" }).first().click();
+    await page.getByRole("button", { name: /Move .* to Trash/i }).first().click();
+    await expect(page.getByText("Moved to Trash")).toBeVisible();
 
-    // Verify mobile responsive editor (375px) has zero horizontal overflow
-    await page.setViewportSize({ width: 375, height: 812 });
-    const editorOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-    expect(editorOverflow).toBe(false);
+    await page.getByRole("link", { name: "Trash" }).first().click();
+    await page.waitForURL("**/trash");
+    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("30d left").first()).toBeVisible();
 
-    fs.unlinkSync(guestSig);
-    fs.unlinkSync(guestStamp);
-    fs.unlinkSync(guestPdf);
+    // Restore
+    await page.getByRole("button", { name: /Restore /i }).first().click();
+    await expect(page.getByText("Document restored")).toBeVisible();
+    await page.getByRole("link", { name: "Documents" }).first().click();
+    await page.waitForURL("**/documents");
+    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+
+    // Move to Trash again & Empty Trash via confirmation modal
+    await page.getByRole("button", { name: /Move .* to Trash/i }).first().click();
+    await expect(page.getByText("Moved to Trash").first()).toBeVisible();
+    await page.getByRole("link", { name: "Trash" }).first().click();
+    await page.waitForURL("**/trash");
+    await page.getByRole("button", { name: "Empty Trash" }).first().click();
+    await expect(page.getByRole("heading", { name: /empty trash\?/i })).toBeVisible();
+    await page.getByRole("button", { name: "Empty Trash" }).last().click();
+    await expect(page.getByText("Trash is empty")).toBeVisible();
+
     expect(serverErrors).toEqual([]);
   });
 });

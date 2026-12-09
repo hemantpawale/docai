@@ -52,8 +52,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, [fetchMe]);
 
   useEffect(() => {
-    document.documentElement.classList.remove("dark");
-  }, []);
+    const root = document.documentElement;
+    const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+    const isDark = theme === "dark" || (theme === "system" && prefersDark);
+    root.classList.toggle("dark", isDark);
+  }, [theme]);
 
   const setTheme = (t: ThemeMode) => {
     setThemeState(t);

@@ -348,11 +348,18 @@ def compose_final_pdf(
                 cx = rect.x0 + (x_norm + w_norm / 2.0) * page_w
                 cy = rect.y0 + (y_norm + h_norm / 2.0) * page_h
 
-                if el_type in ("signature", "stamp") and el.get("asset_id"):
-                    asset_png = asset_loader(el["asset_id"], el.get("asset_kind") or el_type)
-                    overlay_png, exp_w, exp_h = _prepare_rgba_overlay(asset_png, box_w, box_h, rot, opacity)
-                    target_rect = fitz.Rect(cx - exp_w / 2.0, cy - exp_h / 2.0, cx + exp_w / 2.0, cy + exp_h / 2.0)
-                    page.insert_image(target_rect, stream=overlay_png, keep_proportion=False, overlay=True)
+                if el_type in ("signature", "stamp"):
+                    asset_png: Optional[bytes] = None
+                    inline_url = str(payload.get("image_data_url") or "")
+                    if inline_url.startswith("data:image/") and "," in inline_url:
+                        import base64
+                        asset_png = base64.b64decode(inline_url.split(",", 1)[1])
+                    elif el.get("asset_id"):
+                        asset_png = asset_loader(el["asset_id"], el.get("asset_kind") or el_type)
+                    if asset_png:
+                        overlay_png, exp_w, exp_h = _prepare_rgba_overlay(asset_png, box_w, box_h, rot, opacity)
+                        target_rect = fitz.Rect(cx - exp_w / 2.0, cy - exp_h / 2.0, cx + exp_w / 2.0, cy + exp_h / 2.0)
+                        page.insert_image(target_rect, stream=overlay_png, keep_proportion=False, overlay=True)
 
                 elif el_type in ("text", "date", "initials"):
                     text_val = str(payload.get("text") or "").strip()

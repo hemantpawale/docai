@@ -25,7 +25,9 @@ from app.schemas.collaboration import (
 from app.schemas.documents import (
     AssetRenameRequest,
     AssetReprocessRequest,
+    BulkTrashRequest,
     DocumentElementInput,
+    DocumentUnlockRequest,
     DocumentUpdate,
     DrawSignatureRequest,
     ElementsBatchSyncRequest,
