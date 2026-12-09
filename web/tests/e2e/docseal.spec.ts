@@ -164,7 +164,7 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await page.getByRole("button", { name: /Restore /i }).first().click();
     await expect(page.getByText("Document restored")).toBeVisible();
 
-    await page.getByRole("link", { name: "Documents" }).first().click();
+    await page.getByRole("link", { name: "DocSign" }).first().click();
     await page.waitForURL("**/documents");
     await page.getByRole("button", { name: "Recent Documents" }).click();
     await page.getByTitle("Move to Trash").first().click();

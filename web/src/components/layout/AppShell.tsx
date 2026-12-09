@@ -19,10 +19,6 @@ import { useTheme, useWorkspaceUi } from "@/components/providers";
 import { Button } from "@/components/ui/primitives";
 import { DocSignLogo } from "@/components/layout/DocSignLogo";
 
-const NAV_ITEMS = [
-  { href: "/documents", label: "Documents", icon: FileText },
-];
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -53,31 +49,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link href="/documents" className="flex items-center shrink-0">
             <DocSignLogo size="sm" />
           </Link>
-
-          {/* Center: Navigation Tabs (Desktop & Tablet >= 768px) */}
-          <nav className="hidden md:flex items-center gap-1" aria-label="Main navigation">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = isNavActive(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={item.label}
-                  aria-label={item.label}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
-                    active
-                      ? "bg-[#4F46E5] text-white shadow-xs"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="hidden sm:inline">{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
 
           {/* Right: Theme Toggle + User Menu */}
           <div className="flex items-center gap-1.5 relative shrink-0">
