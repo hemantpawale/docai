@@ -23,6 +23,8 @@ interface EditorStore {
   setElements: (elements: EditorElement[], recordHistory?: boolean) => void;
   addElement: (el: EditorElement) => void;
   updateElement: (id: string, patch: Partial<EditorElement>, recordHistory?: boolean) => void;
+  applyElementToAllPages: (id: string, pageCount: number) => void;
+  removeSyncedCopies: (id: string, includeAll: boolean) => void;
   commitHistorySnapshot: (prev: EditorElement[]) => void;
   deleteSelected: () => void;
   duplicateSelected: () => void;
@@ -97,12 +99,111 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     })),
 
   updateElement: (id, patch, recordHistory = false) =>
-    set((s) => ({
-      past: recordHistory ? [...s.past.slice(-(MAX_HISTORY - 1)), s.elements] : s.past,
-      future: recordHistory ? [] : s.future,
-      elements: s.elements.map((e) => (e.id === id ? { ...e, ...patch } : e)),
-      saveStatus: "dirty",
-    })),
+    set((s) => {
+      const target = s.elements.find((e) => e.id === id);
+      const syncGroupId = typeof target?.payload?.sync_group_id === "string" ? target.payload.sync_group_id : null;
+      const syncPatch: Partial<EditorElement> = {};
+      if (syncGroupId) {
+        if (patch.x_norm !== undefined) syncPatch.x_norm = patch.x_norm;
+        if (patch.y_norm !== undefined) syncPatch.y_norm = patch.y_norm;
+        if (patch.width_norm !== undefined) syncPatch.width_norm = patch.width_norm;
+        if (patch.height_norm !== undefined) syncPatch.height_norm = patch.height_norm;
+        if (patch.rotation_deg !== undefined) syncPatch.rotation_deg = patch.rotation_deg;
+        if (patch.opacity !== undefined) syncPatch.opacity = patch.opacity;
+        if (patch.maintain_aspect_ratio !== undefined) syncPatch.maintain_aspect_ratio = patch.maintain_aspect_ratio;
+      }
+      const hasSyncPatch = syncGroupId !== null && Object.keys(syncPatch).length > 0;
+      return {
+        past: recordHistory ? [...s.past.slice(-(MAX_HISTORY - 1)), s.elements] : s.past,
+        future: recordHistory ? [] : s.future,
+        elements: s.elements.map((e) => {
+          if (e.id === id) return { ...e, ...patch };
+          if (hasSyncPatch && !e.locked && e.payload?.sync_group_id === syncGroupId) {
+            return { ...e, ...syncPatch };
+          }
+          return e;
+        }),
+        saveStatus: "dirty",
+      };
+    }),
+
+  applyElementToAllPages: (id, pageCount) =>
+    set((s) => {
+      const source = s.elements.find((e) => e.id === id);
+      if (!source || pageCount <= 1) return s;
+      const groupId =
+        typeof source.payload?.sync_group_id === "string" && source.payload.sync_group_id
+          ? source.payload.sync_group_id
+          : crypto.randomUUID();
+      const syncedPayload = { ...(source.payload || {}), sync_group_id: groupId };
+
+      const next: EditorElement[] = s.elements.map((e) => {
+        if (e.id === id) {
+          return { ...e, payload: syncedPayload };
+        }
+        if (!e.locked && e.payload?.sync_group_id === groupId) {
+          return {
+            ...e,
+            x_norm: source.x_norm,
+            y_norm: source.y_norm,
+            width_norm: source.width_norm,
+            height_norm: source.height_norm,
+            rotation_deg: source.rotation_deg,
+            opacity: source.opacity,
+            maintain_aspect_ratio: source.maintain_aspect_ratio,
+            payload: syncedPayload,
+          };
+        }
+        return e;
+      });
+
+      const coveredPages = new Set(
+        next.filter((e) => e.payload?.sync_group_id === groupId).map((e) => e.page_index)
+      );
+      for (let pageIdx = 0; pageIdx < pageCount; pageIdx++) {
+        if (coveredPages.has(pageIdx)) continue;
+        next.push({
+          ...source,
+          id: crypto.randomUUID(),
+          page_index: pageIdx,
+          locked: false,
+          payload: syncedPayload,
+        });
+      }
+
+      return {
+        past: [...s.past.slice(-(MAX_HISTORY - 1)), s.elements],
+        future: [],
+        elements: next,
+        saveStatus: "dirty",
+      };
+    }),
+
+  removeSyncedCopies: (id, includeAll) =>
+    set((s) => {
+      const target = s.elements.find((e) => e.id === id);
+      const groupId = typeof target?.payload?.sync_group_id === "string" ? target.payload.sync_group_id : null;
+      if (!target || !groupId) return s;
+
+      if (includeAll) {
+        const next = s.elements.filter((e) => e.locked || e.payload?.sync_group_id !== groupId);
+        return {
+          past: [...s.past.slice(-(MAX_HISTORY - 1)), s.elements],
+          future: [],
+          elements: next,
+          selectedIds: s.selectedIds.filter((selId) => next.some((e) => e.id === selId)),
+          saveStatus: "dirty",
+        };
+      }
+
+      const { sync_group_id: _removed, ...restPayload } = target.payload || {};
+      return {
+        past: [...s.past.slice(-(MAX_HISTORY - 1)), s.elements],
+        future: [],
+        elements: s.elements.map((e) => (e.id === id ? { ...e, payload: restPayload } : e)),
+        saveStatus: "dirty",
+      };
+    }),
 
   deleteSelected: () =>
     set((s) => {

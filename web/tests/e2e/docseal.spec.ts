@@ -274,16 +274,18 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
     await page.locator('label:has-text("+ Upload Signature") input[type="file"]').setInputFiles(guestSig);
     await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(1);
 
-    // Inline transparent stamp upload directly inside editor
+    // Inline transparent stamp upload directly inside editor -> Apply to All 2 Pages
     await page.getByRole("button", { name: "Stamps" }).click();
     await page.locator('label:has-text("+ Upload Stamp") input[type="file"]').setInputFiles(guestStamp);
     await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
+    await page.getByRole("button", { name: /apply to all 2 pages/i }).click();
+    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(3);
 
-    // Save & verify guest workspace persists across full page reload without sign-in
+    // Save & verify guest workspace + multi-page sync persists across full page reload without sign-in
     await page.getByRole("button", { name: /save/i }).first().click();
     await expect(page.getByText("Saved")).toBeVisible();
     await page.reload();
-    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
+    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(3);
 
     // Export final PDF with custom name
     await page.getByRole("button", { name: /finalize & export/i }).click();

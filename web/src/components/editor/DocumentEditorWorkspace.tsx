@@ -1191,6 +1191,56 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
                         <MoveDown className="h-3.5 w-3.5" /> Backward
                       </Button>
                     </div>
+
+                    {doc.pages.length > 1 && (
+                      <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+                            Multi-Page Sync
+                          </span>
+                          {typeof selectedEl.payload?.sync_group_id === "string" && (
+                            <Badge variant="indigo">Synced</Badge>
+                          )}
+                        </div>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="w-full"
+                          onClick={() => {
+                            store.applyElementToAllPages(selectedEl.id, doc.pages.length);
+                            pushToast(`Applied to all ${doc.pages.length} pages — edits sync automatically`, "success");
+                          }}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          {typeof selectedEl.payload?.sync_group_id === "string"
+                            ? `Re-sync All ${doc.pages.length} Pages`
+                            : `Apply to All ${doc.pages.length} Pages`}
+                        </Button>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Changes to position, size, or rotation on Page 1 reflect across all pages at the same spot.
+                        </p>
+                        {typeof selectedEl.payload?.sync_group_id === "string" && (
+                          <div className="flex gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="flex-1 text-[11px]"
+                              onClick={() => store.removeSyncedCopies(selectedEl.id, false)}
+                            >
+                              Unlink Page
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="flex-1 text-[11px] text-[#DC2626]"
+                              onClick={() => store.removeSyncedCopies(selectedEl.id, true)}
+                            >
+                              Remove All
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </>
