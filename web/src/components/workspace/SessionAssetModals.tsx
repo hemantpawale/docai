@@ -547,7 +547,7 @@ export function SessionStampModal({
   onSelect,
   onClose,
   usedInDocument = [],
-  title = "Choose Stamp (Session Only)",
+  title = "Upload Stamp (Session Only)",
 }: {
   onSelect?: (asset: SessionAssetResult) => void;
   onClose: () => void;
@@ -555,10 +555,6 @@ export function SessionStampModal({
   title?: string;
 }) {
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<"presets" | "custom" | "upload">("presets");
-  const [customText, setCustomText] = useState("APPROVED");
-  const [customShape, setCustomShape] = useState<"round" | "rectangle" | "oval">("rectangle");
-  const [customColor, setCustomColor] = useState("#16A34A");
   const stampUpload = useTransparentUpload("stamp", (asset) => {
     if (onSelect) onSelect(asset);
     else {
@@ -566,38 +562,6 @@ export function SessionStampModal({
       onClose();
     }
   });
-
-  const pickPreset = (p: (typeof PRESET_STAMPS)[number]) => {
-    const rendered = renderStampToTransparentPng(p.label, p.shape, p.color);
-    const asset: SessionAssetResult = {
-      kind: "stamp",
-      name: p.label,
-      ...rendered,
-    };
-    if (onSelect) onSelect(asset);
-    else {
-      pushToast(`Preset "${p.label}" ready in workspace`, "info");
-      onClose();
-    }
-  };
-
-  const finishCustom = () => {
-    const rendered = renderStampToTransparentPng(customText, customShape, customColor);
-    const asset: SessionAssetResult = {
-      kind: "stamp",
-      name: customText.trim() || "Custom Stamp",
-      ...rendered,
-    };
-    if (onSelect) onSelect(asset);
-    else {
-      pushToast("Custom stamp created (session-only)", "success");
-      onClose();
-    }
-  };
-
-  const handleUpload = stampUpload.handleUpload;
-
-  const customPreview = renderStampToTransparentPng(customText, customShape, customColor);
 
   return (
     <SwipeableSheetContainer onClose={onClose}>
@@ -616,135 +580,38 @@ export function SessionStampModal({
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5 bg-[var(--bg-subtle)] p-1 rounded-xl text-xs font-semibold">
-        {[
-          ["presets", "Presets", Stamp],
-          ["custom", "Create new", Type],
-          ["upload", "Upload image", UploadCloud],
-        ].map(([id, lbl, Icon]) => {
-          const Ic = Icon as typeof Stamp;
-          return (
-            <button
-              key={id as string}
-              type="button"
-              onClick={() => setTab(id as "presets" | "custom" | "upload")}
-              className={`min-h-[40px] py-1.5 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer ${
-                tab === id ? "bg-[var(--bg-surface)] text-[#4F46E5] shadow-xs" : "text-[var(--text-secondary)]"
-              }`}
-            >
-              <Ic className="h-3.5 w-3.5" />
-              <span>{lbl as string}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {tab === "presets" && (
-        <div className="space-y-3">
-          {usedInDocument.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Used in this document
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                {usedInDocument.map((item, idx) => (
-                  <button
-                    key={`${item.name}-${idx}`}
-                    type="button"
-                    onClick={() => (onSelect ? onSelect(item) : onClose())}
-                    className="rounded-xl border border-[#4F46E5]/40 bg-[#4F46E5]/5 hover:border-[#4F46E5] p-2 flex flex-col items-center gap-1 cursor-pointer"
-                  >
-                    <div className="h-12 w-full transparency-checkerboard rounded-lg flex items-center justify-center p-1">
-                      <img src={item.data_url} alt={item.name} className="max-h-full max-w-full object-contain" />
-                    </div>
-                    <span className="text-[11px] font-semibold truncate w-full text-center">{item.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Presets
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {PRESET_STAMPS.map((p) => {
-                const preview = renderStampToTransparentPng(p.label, p.shape, p.color);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => pickPreset(p)}
-                    className="rounded-xl border border-[var(--border-subtle)] hover:border-[#4F46E5] p-2.5 flex flex-col items-center gap-1.5 cursor-pointer"
-                  >
-                    <div className="h-16 w-full transparency-checkerboard rounded-lg flex items-center justify-center p-1">
-                      <img src={preview.data_url} alt={p.label} className="max-h-full max-w-full object-contain" />
-                    </div>
-                    <span className="text-xs font-semibold">{p.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+      {usedInDocument.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Used in this document
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {usedInDocument.map((item, idx) => (
+              <button
+                key={`${item.name}-${idx}`}
+                type="button"
+                onClick={() => (onSelect ? onSelect(item) : onClose())}
+                className="rounded-xl border border-[#4F46E5]/40 bg-[#4F46E5]/5 hover:border-[#4F46E5] p-2 flex flex-col items-center gap-1 cursor-pointer"
+              >
+                <div className="h-12 w-full transparency-checkerboard rounded-lg flex items-center justify-center p-1">
+                  <img src={item.data_url} alt={item.name} className="max-h-full max-w-full object-contain" />
+                </div>
+                <span className="text-[11px] font-semibold truncate w-full text-center">{item.name}</span>
+              </button>
+            ))}
           </div>
         </div>
       )}
 
-        {tab === "custom" && (
-          <div className="space-y-3">
-            <Input
-              label="Stamp text"
-              value={customText}
-              onChange={(e) => setCustomText(e.target.value)}
-              placeholder="APPROVED"
-            />
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <select
-                value={customShape}
-                onChange={(e) => setCustomShape(e.target.value as "round" | "rectangle" | "oval")}
-                aria-label="Stamp shape"
-                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5"
-              >
-                <option value="rectangle">Rectangle</option>
-                <option value="round">Round Seal</option>
-                <option value="oval">Oval</option>
-              </select>
-              <div className="flex items-center gap-2">
-                {["#16A34A", "#2563EB", "#DC2626", "#0F172A"].map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setCustomColor(c)}
-                    className={`h-6 w-6 rounded-full border-2 cursor-pointer ${
-                      customColor === c ? "border-[#4F46E5] scale-110" : "border-transparent"
-                    }`}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="h-28 rounded-xl border border-[var(--border-subtle)] transparency-checkerboard flex items-center justify-center p-2">
-              <img src={customPreview.data_url} alt="Custom stamp preview" className="max-h-full max-w-full object-contain" />
-            </div>
-            <Button className="w-full" disabled={!customText.trim()} onClick={finishCustom}>
-              <Check className="h-4 w-4" /> Use Stamp
-            </Button>
-          </div>
-        )}
-
-        {tab === "upload" && (
-          <div className="space-y-3">
-            <ImageUploadProgressBox
-              uploading={stampUpload.uploading}
-              fileName={stampUpload.fileName}
-              stage={stampUpload.stage}
-              progress={stampUpload.progress}
-              idleTitle="Upload Stamp PNG, JPG, or WEBP"
-              idleSubtitle="Background stripped automatically into transparent PNG (session-only)"
-              onFileSelect={handleUpload}
-            />
-          </div>
-        )}
+      <ImageUploadProgressBox
+        uploading={stampUpload.uploading}
+        fileName={stampUpload.fileName}
+        stage={stampUpload.stage}
+        progress={stampUpload.progress}
+        idleTitle="Upload Stamp PNG, JPG, or WEBP"
+        idleSubtitle="Background stripped automatically into transparent PNG (session-only)"
+        onFileSelect={stampUpload.handleUpload}
+      />
     </SwipeableSheetContainer>
   );
 }

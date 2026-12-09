@@ -1700,7 +1700,7 @@ export function InlineWorkspaceEditor({
       {/* Inline Session-Only Stamp Picker */}
       {showStampModal && (
         <SessionStampModal
-          title={replacingElementId ? "Change Stamp (Session Only)" : "Choose Stamp (Session Only)"}
+          title={replacingElementId ? "Change Stamp (Session Only)" : "Upload Stamp (Session Only)"}
           usedInDocument={sessionUsedStamps}
           onSelect={(asset) => {
             handleAssetChosen(asset);
