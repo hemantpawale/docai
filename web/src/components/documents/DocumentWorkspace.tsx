@@ -20,6 +20,7 @@ import { apiRequest, ApiError, uploadWithProgress } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/utils";
 import { Badge, Button, Card, ErrorState, Input, PageSkeleton } from "@/components/ui/primitives";
 import { useToast } from "@/components/providers";
+import { useAuthStore } from "@/stores/auth-store";
 
 interface UploadItem {
   id: string;
@@ -46,6 +47,8 @@ interface DocItem {
 export function DocumentWorkspace() {
   const router = useRouter();
   const { pushToast } = useToast();
+  const user = useAuthStore((s) => s.user);
+  const ensureGuestSession = useAuthStore((s) => s.ensureGuestSession);
 
   // Upload state
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
@@ -59,7 +62,8 @@ export function DocumentWorkspace() {
   const [statusFilter, setStatusFilter] = useState<string>("");
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["documents", statusFilter, search],
+    queryKey: ["documents", user?.id, statusFilter, search],
+    enabled: Boolean(user),
     queryFn: () => {
       const qs = new URLSearchParams();
       if (statusFilter) qs.set("status", statusFilter);
@@ -122,8 +126,11 @@ export function DocumentWorkspace() {
     }
   };
 
-  const enqueueFiles = (fileList: FileList | null) => {
+  const enqueueFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    if (!useAuthStore.getState().user) {
+      await ensureGuestSession();
+    }
     const added: UploadItem[] = Array.from(fileList).map((file) => ({
       id: Math.random().toString(36).slice(2),
       file,
@@ -298,7 +305,7 @@ export function DocumentWorkspace() {
       )}
 
       {/* Documents List */}
-      {isLoading ? (
+      {!user || isLoading ? (
         <PageSkeleton />
       ) : error ? (
         <ErrorState

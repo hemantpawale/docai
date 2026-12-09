@@ -41,34 +41,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [initialized, loading, user, guestAttempted, ensureGuestSession]);
 
-  if (!initialized || !user) {
-    if (initialized && !loading && guestAttempted && authError) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] p-4">
-          <div className="max-w-md w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center space-y-4">
-            <h1 className="text-lg font-bold">Workspace Server Unavailable</h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {authError}. Please make sure the DocSeal backend API is running and reachable.
-            </p>
-            <div className="flex items-center justify-center gap-3">
-              <Button onClick={() => ensureGuestSession()}>Retry</Button>
-              <Link href="/login" className="text-sm font-medium text-[#4F46E5] underline">
-                Sign in
-              </Link>
-            </div>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)]">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-[#4F46E5] animate-pulse" />
-          <p className="text-sm text-[var(--text-secondary)]">Loading DocSeal AI workspace...</p>
-        </div>
-      </div>
-    );
-  }
+  const isDocumentHome = pathname === "/" || pathname === "/documents" || pathname === "/upload";
 
   const navContent = (
     <div className="flex flex-col h-full">
@@ -116,7 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           );
         })}
-        {user.role === "super_admin" && (
+        {user?.role === "super_admin" && (
           <Link
             href="/admin"
             onClick={() => setDrawerOpen(false)}
@@ -135,9 +108,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="p-3 border-t border-[var(--border-subtle)] space-y-2">
         <div className="px-2 py-1">
-          <p className="text-xs font-semibold truncate">{user.auth_provider === "guest" ? "Instant Workspace" : user.full_name}</p>
+          <p className="text-xs font-semibold truncate">
+            {!user ? "Connecting..." : user.auth_provider === "guest" ? "Instant Workspace" : user.full_name}
+          </p>
           <p className="text-[11px] text-[var(--text-muted)] truncate">
-            {user.auth_provider === "guest" ? "No sign-in required" : user.email}
+            {!user ? "Waking backend server" : user.auth_provider === "guest" ? "No sign-in required" : user.email}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -151,7 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             {theme === "dark" ? "Light" : "Dark"}
           </Button>
-          {user.auth_provider !== "guest" ? (
+          {user && user.auth_provider !== "guest" ? (
             <Button
               variant="ghost"
               size="sm"
@@ -214,7 +189,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto pb-24 lg:pb-8">
-          {children}
+          {initialized && !loading && !user && guestAttempted && authError ? (
+            <div className="max-w-md mx-auto mt-12 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center space-y-4">
+              <h2 className="text-lg font-bold">Workspace Server Unavailable</h2>
+              <p className="text-sm text-[var(--text-secondary)]">
+                {authError}. Free backend servers can take ~40s to wake up on first visit.
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                <Button onClick={() => ensureGuestSession()}>Retry</Button>
+                <Link href="/login" className="text-sm font-medium text-[#4F46E5] underline">
+                  Sign in
+                </Link>
+              </div>
+            </div>
+          ) : !user && !isDocumentHome ? (
+            <div className="flex flex-col items-center justify-center py-20 gap-3">
+              <div className="h-9 w-9 rounded-xl bg-[#4F46E5] animate-pulse" />
+              <p className="text-sm text-[var(--text-secondary)]">Waking DocSeal AI server...</p>
+            </div>
+          ) : (
+            children
+          )}
         </main>
 
         {/* Mobile Bottom Navigation Bar */}
