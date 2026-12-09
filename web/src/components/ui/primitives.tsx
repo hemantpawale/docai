@@ -29,7 +29,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg border font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer min-h-[36px]",
+        "inline-flex items-center justify-center gap-2 rounded-xl border font-medium transition-all active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none cursor-pointer min-h-[36px]",
         variants[variant],
         sizes[size],
         className

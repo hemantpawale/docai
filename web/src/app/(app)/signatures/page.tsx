@@ -45,15 +45,15 @@ export default function SignaturesPage() {
   const items = data?.items || [];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">My Signatures</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Draw, type, upload, or camera-capture signatures. Every signature undergoes automatic transparent PNG verification.
+          <h1 className="text-xl font-bold tracking-tight">Signatures</h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Draw, type, upload, or scan transparent PNG signatures.
           </p>
         </div>
-        <Button onClick={() => setShowCreate(true)}>
+        <Button size="sm" onClick={() => setShowCreate(true)}>
           <Plus className="h-4 w-4" /> Create Signature
         </Button>
       </div>
@@ -66,10 +66,10 @@ export default function SignaturesPage() {
           action={<Button onClick={() => setShowCreate(true)}>Create Signature</Button>}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {items.map((sig) => (
-            <Card key={sig.id} className="p-4 space-y-3">
-              <div className="h-32 rounded-xl border border-[var(--border-subtle)] transparency-checkerboard flex items-center justify-center p-3 overflow-hidden">
+            <Card key={sig.id} className="p-3 space-y-2.5">
+              <div className="h-24 rounded-xl border border-[var(--border-subtle)] transparency-checkerboard flex items-center justify-center p-2 overflow-hidden">
                 <img src={sig.processed_url} alt={sig.name} className="max-h-full max-w-full object-contain" />
               </div>
               <div className="flex items-start justify-between gap-2">

@@ -20,18 +20,18 @@ export default function TrashPage() {
   const items = data?.items || [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Trash</h1>
-        <p className="text-sm text-[var(--text-secondary)]">Recover soft-deleted documents or permanently erase them</p>
+        <h1 className="text-xl font-bold tracking-tight">Trash</h1>
+        <p className="text-xs text-[var(--text-secondary)]">Recover deleted documents or permanently erase them</p>
       </div>
 
       {items.length === 0 ? (
         <EmptyState title="Trash is empty" description="Deleted documents remain recoverable here until you permanently delete them." icon={<Trash2 className="h-6 w-6" />} />
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {items.map((doc) => (
-            <Card key={doc.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <Card key={doc.id} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
                 <p className="font-semibold text-sm">{doc.title}</p>
                 <p className="text-xs text-[var(--text-muted)]">{formatBytes(doc.file_size_bytes)} · Deleted {formatDate(doc.deleted_at)}</p>

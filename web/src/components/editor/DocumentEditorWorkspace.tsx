@@ -19,16 +19,19 @@ import {
   MoveUp,
   PenLine,
   PenTool,
+  Plus,
   Printer,
   Redo2,
   RotateCw,
   Save,
   Search,
+  Sliders,
   Stamp,
   Trash2,
   Type,
   Undo2,
   Unlock,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -152,6 +155,7 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
   const [ackDsig, setAckDsig] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<"signature" | "stamp" | null>(null);
+  const [mobileSheet, setMobileSheet] = useState<null | "pages" | "signs" | "stamps" | "props" | "quick">(null);
 
   const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
   const canvasScrollRef = useRef<HTMLDivElement | null>(null);
@@ -665,8 +669,8 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
 
       {/* Main 3-Pane Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        {/* Left Sidebar: Thumbnails, Signatures, Stamps, Tools */}
-        <aside className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col max-h-56 lg:max-h-none">
+        {/* Left Sidebar: Thumbnails, Signatures, Stamps, Tools (Desktop) */}
+        <aside className="hidden lg:flex w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex-col">
           <div className="grid grid-cols-4 border-b border-[var(--border-subtle)] text-xs font-medium">
             {(
               [
@@ -877,7 +881,7 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
         <div
           ref={canvasScrollRef}
           onClick={() => store.clearSelection()}
-          className="flex-1 min-w-0 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-4 sm:p-8 flex flex-col items-center gap-6"
+          className="flex-1 min-w-0 overflow-auto bg-slate-200/70 p-3 sm:p-6 pb-24 lg:pb-6 flex flex-col items-center gap-5"
         >
           {doc.pages.map((p) => {
             const baseWidth = Math.min(780, p.width_pt * 1.15);
@@ -1087,8 +1091,8 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
           })}
         </div>
 
-        {/* Right Sidebar: Element Properties & Version History */}
-        <aside className="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col max-h-72 lg:max-h-none">
+        {/* Right Sidebar: Element Properties & Version History (Desktop) */}
+        <aside className="hidden lg:flex w-72 shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] flex-col">
           <div className="grid grid-cols-2 border-b border-[var(--border-subtle)] text-xs font-medium">
             {(
               [
@@ -1335,6 +1339,277 @@ export function DocumentEditorWorkspace({ documentId }: { documentId: string }) 
             )}
           </div>
         </aside>
+      </div>
+
+      {/* Mobile Floating Frosted-Glass Sheets & Pill Bar (< 1024px) */}
+      {mobileSheet && (
+        <div className="lg:hidden fixed inset-0 z-40">
+          <div className="fixed inset-0 bg-black/15 backdrop-blur-[2px]" onClick={() => setMobileSheet(null)} />
+          <div className="fixed bottom-20 left-3 right-3 z-50 rounded-3xl border border-white/80 bg-white/92 backdrop-blur-2xl shadow-[0_12px_40px_rgba(15,23,42,0.16)] p-3.5 max-h-[52vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                {mobileSheet === "quick"
+                  ? "Quick Actions"
+                  : mobileSheet === "pages"
+                  ? `Pages (${doc.pages.length})`
+                  : mobileSheet === "signs"
+                  ? "Signatures"
+                  : mobileSheet === "stamps"
+                  ? "Stamps"
+                  : "Element Properties"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileSheet(null)}
+                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-600 cursor-pointer"
+                aria-label="Close panel"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {mobileSheet === "quick" && (
+              <div className="grid grid-cols-4 gap-2.5">
+                {[
+                  { label: "Text", icon: Type, onClick: () => { placeSimpleToolElement("text", store.currentPage, 0.25, 0.25); setMobileSheet(null); } },
+                  { label: "Date", icon: FileCheck2, onClick: () => { placeSimpleToolElement("date", store.currentPage, 0.25, 0.35); setMobileSheet(null); } },
+                  { label: "Initials", icon: PenTool, onClick: () => { placeSimpleToolElement("initials", store.currentPage, 0.25, 0.45); setMobileSheet(null); } },
+                  { label: "Check", icon: CheckSquare, onClick: () => { placeSimpleToolElement("checkbox", store.currentPage, 0.25, 0.55); setMobileSheet(null); } },
+                  { label: "Undo", icon: Undo2, onClick: () => store.undo() },
+                  { label: "Redo", icon: Redo2, onClick: () => store.redo() },
+                  { label: "Save", icon: Save, onClick: () => { persistElements(); setMobileSheet(null); } },
+                  { label: "Export", icon: Download, onClick: () => { setMobileSheet(null); setExportDocTitle(doc.title); setShowExportModal(true); } },
+                  ...(selectedEl && doc.pages.length > 1
+                    ? [{ label: "All Pages", icon: Copy, onClick: () => { store.applyElementToAllPages(selectedEl.id, doc.pages.length); pushToast(`Applied to all ${doc.pages.length} pages`, "success"); setMobileSheet(null); } }]
+                    : []),
+                  ...(selectedEl
+                    ? [
+                        { label: "Duplicate", icon: Copy, onClick: () => { store.duplicateSelected(); setMobileSheet(null); } },
+                        { label: "Delete", icon: Trash2, onClick: () => { store.deleteSelected(); setMobileSheet(null); } },
+                      ]
+                    : []),
+                ].map((act) => {
+                  const Icon = act.icon;
+                  return (
+                    <button
+                      key={act.label}
+                      type="button"
+                      onClick={act.onClick}
+                      className="flex flex-col items-center gap-1.5 cursor-pointer group"
+                    >
+                      <div className="h-13 w-13 rounded-2xl bg-slate-100/90 group-active:scale-95 transition-transform flex items-center justify-center text-[#0F172A]">
+                        <Icon className="h-5 w-5 stroke-[1.75]" />
+                      </div>
+                      <span className="text-[11px] font-medium text-slate-700 leading-none">{act.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {mobileSheet === "pages" && (
+              <div className="grid grid-cols-3 gap-2">
+                {doc.pages.map((p) => (
+                  <button
+                    key={p.page_index}
+                    type="button"
+                    onClick={() => {
+                      store.setCurrentPage(p.page_index);
+                      pageRefs.current[p.page_index]?.scrollIntoView({ behavior: "smooth" });
+                      setMobileSheet(null);
+                    }}
+                    className={`rounded-xl border p-2 text-center cursor-pointer ${
+                      store.currentPage === p.page_index ? "border-[#4F46E5] bg-indigo-50/70" : "border-[var(--border-subtle)] bg-white"
+                    }`}
+                  >
+                    <p className="text-xs font-semibold">Page {p.page_index + 1}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {mobileSheet === "signs" && (
+              <div className="space-y-2.5">
+                <label className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-[#4F46E5] text-white px-3 py-2.5 text-xs font-semibold cursor-pointer">
+                  <PenTool className="h-3.5 w-3.5" />
+                  <span>{uploadingAsset === "signature" ? "Removing background..." : "+ Upload Signature"}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    disabled={uploadingAsset !== null}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      handleInlineAssetUpload("signature", f);
+                      setMobileSheet(null);
+                    }}
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {signatures.map((sig) => (
+                    <div key={sig.id} className="rounded-xl border border-[var(--border-subtle)] bg-white p-2 space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={!sig.alpha_verified}
+                        onClick={() => { placeAssetOnPage(sig, "signature", store.currentPage); setMobileSheet(null); }}
+                        className="w-full cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="h-12 rounded transparency-checkerboard flex items-center justify-center p-1">
+                          <img src={toSameOriginAssetUrl(sig.thumbnail_url)} alt={sig.name} className="max-h-full max-w-full object-contain" />
+                        </div>
+                      </button>
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <span className="truncate font-medium">{sig.name}</span>
+                        <button type="button" onClick={() => handleDeleteAsset("signature", sig.id)} className="p-1 text-[#DC2626] cursor-pointer">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {mobileSheet === "stamps" && (
+              <div className="space-y-2.5">
+                <label className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-[#4F46E5] text-white px-3 py-2.5 text-xs font-semibold cursor-pointer">
+                  <Stamp className="h-3.5 w-3.5" />
+                  <span>{uploadingAsset === "stamp" ? "Removing background..." : "+ Upload Stamp"}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    disabled={uploadingAsset !== null}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      handleInlineAssetUpload("stamp", f);
+                      setMobileSheet(null);
+                    }}
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {stamps.map((stp) => (
+                    <div key={stp.id} className="rounded-xl border border-[var(--border-subtle)] bg-white p-2 space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={!stp.alpha_verified}
+                        onClick={() => { placeAssetOnPage(stp, "stamp", store.currentPage); setMobileSheet(null); }}
+                        className="w-full cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="h-12 rounded transparency-checkerboard flex items-center justify-center p-1">
+                          <img src={toSameOriginAssetUrl(stp.thumbnail_url)} alt={stp.name} className="max-h-full max-w-full object-contain" />
+                        </div>
+                      </button>
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <span className="truncate font-medium">{stp.name}</span>
+                        <button type="button" onClick={() => handleDeleteAsset("stamp", stp.id)} className="p-1 text-[#DC2626] cursor-pointer">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {mobileSheet === "props" && (
+              selectedEl ? (
+                <div className="space-y-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="sm" className="flex-1" onClick={() => store.duplicateSelected()}>
+                      <Copy className="h-3.5 w-3.5" /> Duplicate
+                    </Button>
+                    <Button variant="danger" size="sm" className="flex-1" onClick={() => { store.deleteSelected(); setMobileSheet(null); }}>
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                    </Button>
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-500 flex justify-between">
+                      <span>Rotation</span>
+                      <span>{Math.round(selectedEl.rotation_deg)}°</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="360"
+                      value={selectedEl.rotation_deg}
+                      onChange={(e) => store.updateElement(selectedEl.id, { rotation_deg: Number(e.target.value) }, true)}
+                      className="w-full accent-[#4F46E5]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-500 flex justify-between">
+                      <span>Opacity</span>
+                      <span>{Math.round(selectedEl.opacity * 100)}%</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0.1"
+                      max="1"
+                      step="0.05"
+                      value={selectedEl.opacity}
+                      onChange={(e) => store.updateElement(selectedEl.id, { opacity: Number(e.target.value) }, true)}
+                      className="w-full accent-[#4F46E5]"
+                    />
+                  </div>
+                  {doc.pages.length > 1 && (
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      onClick={() => {
+                        store.applyElementToAllPages(selectedEl.id, doc.pages.length);
+                        pushToast(`Applied to all ${doc.pages.length} pages`, "success");
+                        setMobileSheet(null);
+                      }}
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Apply to All {doc.pages.length} Pages
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--text-muted)] py-3 text-center">
+                  Tap any signature or stamp on the page to resize, rotate, or sync across pages.
+                </p>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="lg:hidden fixed bottom-3 inset-x-3 z-50 flex items-center gap-2.5 pb-[env(safe-area-inset-bottom)] pointer-events-none">
+        <div className="pointer-events-auto flex-1 h-14 rounded-full border border-white/80 bg-white/88 backdrop-blur-2xl shadow-[0_8px_30px_rgba(15,23,42,0.12)] px-1.5 grid grid-cols-4 items-center">
+          {(
+            [
+              ["pages", "Pages", Layers],
+              ["signs", "Signs", PenTool],
+              ["stamps", "Stamps", Stamp],
+              ["props", "Props", Sliders],
+            ] as const
+          ).map(([id, lbl, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMobileSheet((cur) => (cur === id ? null : id))}
+              className={`flex flex-col items-center justify-center gap-0.5 h-11 rounded-full transition-all cursor-pointer ${
+                mobileSheet === id ? "bg-slate-100 text-[#4F46E5]" : "text-slate-600"
+              }`}
+            >
+              <Icon className="h-4.5 w-4.5 stroke-[1.9]" />
+              <span className="text-[10px] font-semibold leading-none">{lbl}</span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          aria-label={mobileSheet === "quick" ? "Close quick tools" : "Open quick tools"}
+          onClick={() => setMobileSheet((cur) => (cur === "quick" ? null : "quick"))}
+          className="pointer-events-auto h-14 w-14 rounded-full border border-white/80 bg-white/92 backdrop-blur-2xl shadow-[0_8px_30px_rgba(15,23,42,0.14)] flex items-center justify-center text-[#0F172A] active:scale-95 transition-transform shrink-0 cursor-pointer"
+        >
+          {mobileSheet === "quick" ? <X className="h-5 w-5 stroke-[2]" /> : <Plus className="h-5 w-5 stroke-[2]" />}
+        </button>
       </div>
 
       {/* Export Modal */}

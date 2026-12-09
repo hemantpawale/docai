@@ -155,32 +155,32 @@ export function DocumentWorkspace() {
   const docs = data?.items || [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Compact Header + Search & Status Filter */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Document</h1>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-            Upload, sign, stamp, and export PDF, Word, or image files
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-xl font-bold tracking-tight">Document</h1>
+          <span className="hidden md:inline text-xs text-[var(--text-secondary)]">
+            Upload, sign, stamp & export
+          </span>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2.5 lg:w-auto">
-          <div className="relative flex-1 sm:w-64">
-            <Search className="h-4 w-4 absolute left-3 top-3 text-[var(--text-muted)]" />
+        <div className="flex flex-col sm:flex-row gap-2 sm:w-auto">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-[var(--text-muted)]" />
             <input
               type="text"
               placeholder="Search documents..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm"
+              className="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-white pl-8 pr-3 text-xs sm:text-sm"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Filter by status"
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm"
+            className="h-9 rounded-xl border border-[var(--border-subtle)] bg-white px-2.5 text-xs sm:text-sm"
           >
             <option value="">All Statuses</option>
             <option value="draft">Draft</option>
@@ -190,8 +190,8 @@ export function DocumentWorkspace() {
         </div>
       </div>
 
-      {/* Single Compact Upload Dropzone */}
-      <Card className="p-3 sm:p-4 space-y-3">
+      {/* Single Ultra-Compact Upload Bar */}
+      <Card className="p-2.5 sm:p-3 space-y-2">
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -204,7 +204,7 @@ export function DocumentWorkspace() {
             enqueueFiles(e.dataTransfer.files);
           }}
           onClick={() => inputRef.current?.click()}
-          className={`rounded-xl border-2 border-dashed px-4 py-4 sm:px-6 sm:py-5 flex flex-col sm:flex-row items-center justify-between gap-4 cursor-pointer transition-colors ${
+          className={`rounded-xl border border-dashed px-3 py-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row items-center justify-between gap-3 cursor-pointer transition-colors ${
             dragging ? "border-[#4F46E5] bg-[var(--accent-soft)]" : "border-[var(--border-subtle)] hover:border-[#4F46E5]"
           }`}
         >
@@ -219,30 +219,30 @@ export function DocumentWorkspace() {
               e.target.value = "";
             }}
           />
-          <div className="flex items-center gap-3.5 text-center sm:text-left">
-            <div className="h-10 w-10 rounded-lg bg-[var(--accent-soft)] text-[#4F46E5] flex items-center justify-center shrink-0">
-              <UploadCloud className="h-5 w-5" />
+          <div className="flex items-center gap-3 text-center sm:text-left">
+            <div className="h-8 w-8 rounded-lg bg-[var(--accent-soft)] text-[#4F46E5] flex items-center justify-center shrink-0">
+              <UploadCloud className="h-4 w-4" />
             </div>
             <div>
-              <p className="text-sm font-semibold">Drag and drop files here, or browse</p>
-              <p className="text-xs text-[var(--text-muted)]">
+              <p className="text-xs sm:text-sm font-semibold">Drop PDF, Word, or image here — or browse</p>
+              <p className="text-[11px] text-[var(--text-muted)]">
                 PDF, DOCX, DOC, JPG, PNG, WEBP, TIFF · Max 50 MB
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[#4F46E5] px-2 py-2 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[#4F46E5] px-2 py-1.5 rounded-lg cursor-pointer"
               title="Set password for encrypted PDFs"
             >
               <Lock className="h-3.5 w-3.5" />
-              <span>PDF Password</span>
+              <span>Password</span>
             </button>
             <Button size="sm" onClick={() => inputRef.current?.click()}>
-              <Upload className="h-4 w-4" /> Upload Document
+              <Upload className="h-3.5 w-3.5" /> Upload Document
             </Button>
           </div>
         </div>
@@ -328,21 +328,21 @@ export function DocumentWorkspace() {
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  <th className="py-2.5 pl-4 pr-3">Document</th>
-                  <th className="hidden sm:table-cell py-2.5 px-3">Pages</th>
-                  <th className="hidden md:table-cell py-2.5 px-3">Size</th>
-                  <th className="hidden sm:table-cell py-2.5 px-3">Status</th>
-                  <th className="hidden lg:table-cell py-2.5 px-3">Updated</th>
-                  <th className="py-2.5 pl-3 pr-4 text-right">Actions</th>
+                <tr className="border-b border-[var(--border-subtle)] bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <th className="py-2 pl-3.5 pr-2">Document</th>
+                  <th className="hidden sm:table-cell py-2 px-2.5">Pages</th>
+                  <th className="hidden md:table-cell py-2 px-2.5">Size</th>
+                  <th className="hidden sm:table-cell py-2 px-2.5">Status</th>
+                  <th className="hidden lg:table-cell py-2 px-2.5">Updated</th>
+                  <th className="py-2 pl-2 pr-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {docs.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-[var(--bg-subtle)]/40 transition-colors">
-                    <td className="py-2.5 pl-4 pr-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-10 rounded border border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900 overflow-hidden shrink-0 flex items-center justify-center">
+                  <tr key={doc.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-2 pl-3.5 pr-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-7 h-9 rounded border border-[var(--border-subtle)] bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
                           {doc.thumbnail_url ? (
                             <img src={doc.thumbnail_url} alt={doc.title} className="w-full h-full object-cover" />
                           ) : (

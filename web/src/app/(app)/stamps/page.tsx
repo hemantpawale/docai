@@ -62,16 +62,16 @@ export default function StampsPage() {
   const items = data?.items || [];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">My Stamps & Seals</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Upload authorized company seals or department stamps. Background & enclosed inner ring paper are stripped automatically while preserving ink colors.
+          <h1 className="text-xl font-bold tracking-tight">Stamps</h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Upload company or personal stamps—background stripped automatically.
           </p>
         </div>
-        <Button onClick={() => setShowUpload(true)}>
-          <Plus className="h-4 w-4" /> Upload Stamp / Seal
+        <Button size="sm" onClick={() => setShowUpload(true)}>
+          <Plus className="h-4 w-4" /> Upload Stamp
         </Button>
       </div>
 
@@ -83,10 +83,10 @@ export default function StampsPage() {
           action={<Button onClick={() => setShowUpload(true)}>Upload Stamp</Button>}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {items.map((stp) => (
-            <Card key={stp.id} className="p-4 space-y-3">
-              <div className="h-36 rounded-xl border border-[var(--border-subtle)] transparency-checkerboard flex items-center justify-center p-3 overflow-hidden">
+            <Card key={stp.id} className="p-3 space-y-2.5">
+              <div className="h-24 rounded-xl border border-[var(--border-subtle)] transparency-checkerboard flex items-center justify-center p-2 overflow-hidden">
                 <img src={stp.processed_url} alt={stp.name} className="max-h-full max-w-full object-contain" />
               </div>
               <div className="flex items-start justify-between gap-2">

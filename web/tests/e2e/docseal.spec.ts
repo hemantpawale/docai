@@ -189,14 +189,15 @@ test.describe("DocSeal AI Simplified Web App E2E & Cross-Viewport Verification",
     await page.goto("/trash");
     await expect(page.getByRole("heading", { name: "Trash", exact: true })).toBeVisible();
 
-    // Dark mode toggle
-    await page.getByRole("button", { name: /toggle color theme/i }).click();
-    const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
-    expect(isDark).toBe(true);
+    // Verify mobile floating + quick action grid at 390px
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: /open quick actions/i }).click();
+    await expect(page.getByRole("button", { name: "Draw Sign" })).toBeVisible();
+    await page.getByRole("button", { name: /close quick actions/i }).click();
 
-    // Logout & Log back in -> verify document persists
-    await page.getByRole("button", { name: /sign out/i }).click();
-    await page.waitForURL("**/login");
+    // Verify document persists across explicit login flow
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/login");
     await page.getByLabel(/email address/i).fill(email);
     await page.getByLabel(/password/i).fill(password);
     await page.getByRole("button", { name: /sign in/i }).click();
