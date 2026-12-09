@@ -12,6 +12,15 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _workspace_base_dir() -> Path:
+    """Resolve writable base directory for local .local files in both monorepo and Docker (/app)."""
+    backend_root = Path(__file__).resolve().parents[2]
+    monorepo_root = backend_root.parent
+    if monorepo_root != Path("/") and (monorepo_root / ".local").exists():
+        return monorepo_root
+    return backend_root
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables and .env."""
 
@@ -97,7 +106,7 @@ class Settings(BaseSettings):
         val = (value or "").strip()
         if not val or val.startswith("replace-with"):
             # Persist a deterministic local dev key in .local so restarts keep valid tokens
-            local_key_file = Path(__file__).resolve().parents[3] / ".local" / "dev_secret.key"
+            local_key_file = _workspace_base_dir() / ".local" / "dev_secret.key"
             local_key_file.parent.mkdir(parents=True, exist_ok=True)
             if local_key_file.exists():
                 return local_key_file.read_text(encoding="utf-8").strip()
@@ -111,7 +120,7 @@ class Settings(BaseSettings):
     def validate_field_key(cls, value: str) -> str:
         val = (value or "").strip()
         if not val or val.startswith("replace-with"):
-            local_key_file = Path(__file__).resolve().parents[3] / ".local" / "dev_fernet.key"
+            local_key_file = _workspace_base_dir() / ".local" / "dev_fernet.key"
             local_key_file.parent.mkdir(parents=True, exist_ok=True)
             if local_key_file.exists():
                 return local_key_file.read_text(encoding="utf-8").strip()
@@ -136,7 +145,7 @@ class Settings(BaseSettings):
     def storage_root(self) -> Path:
         p = Path(self.LOCAL_STORAGE_PATH)
         if not p.is_absolute():
-            p = (Path(__file__).resolve().parents[3] / p).resolve()
+            p = (_workspace_base_dir() / p).resolve()
         p.mkdir(parents=True, exist_ok=True)
         return p
 
