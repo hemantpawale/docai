@@ -15,6 +15,7 @@ import {
   PenTool,
   Printer,
   Redo2,
+  RefreshCw,
   RotateCw,
   Save,
   Stamp,
@@ -133,11 +134,17 @@ export function InlineWorkspaceEditor({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Session-only signature and stamp (never saved to library)
-  const [sessionSignature, setSessionSignature] = useState<SessionAssetResult | null>(null);
-  const [sessionStamp, setSessionStamp] = useState<SessionAssetResult | null>(null);
+  // Session-only signature and stamp history for THIS document only (never saved to library)
+  const [sessionUsedSignatures, setSessionUsedSignatures] = useState<SessionAssetResult[]>([]);
+  const [sessionUsedStamps, setSessionUsedStamps] = useState<SessionAssetResult[]>([]);
+  const [pendingPlacement, setPendingPlacement] = useState<SessionAssetResult | null>(null);
+  const [replacingElementId, setReplacingElementId] = useState<string | null>(null);
   const [showSigModal, setShowSigModal] = useState(false);
   const [showStampModal, setShowStampModal] = useState(false);
+  const [mobileItemsOpen, setMobileItemsOpen] = useState(false);
+
+  const [renamingTitle, setRenamingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
 
   const [rightOpen, setRightOpen] = useState(true);
   const [pageRotOffset, setPageRotOffset] = useState(0);
@@ -147,16 +154,35 @@ export function InlineWorkspaceEditor({
   const [exporting, setExporting] = useState(false);
 
   const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const viewerRef = useRef<HTMLDivElement | null>(null);
+  const [viewerWidth, setViewerWidth] = useState<number>(760);
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const multiTouchActiveRef = useRef(false);
+
+  useEffect(() => {
+    const el = viewerRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientWidth > 0) setViewerWidth(el.clientWidth);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading]);
 
   const loadDocument = useCallback(async () => {
     setLoading(true);
     setError(null);
-    setSessionSignature(null);
-    setSessionStamp(null);
+    setSessionUsedSignatures([]);
+    setSessionUsedStamps([]);
+    setPendingPlacement(null);
+    setReplacingElementId(null);
     try {
       const detail = await apiRequest<DocumentDetail>(`/documents/${documentId}`);
       setDoc(detail);
+      setTitleDraft(detail.title);
       setExportTitle(detail.title);
       store.initDocument(detail.id, detail.optimistic_version, detail.elements || []);
       try {
@@ -211,7 +237,7 @@ export function InlineWorkspaceEditor({
     [onDocumentChanged, pushToast, store]
   );
 
-  // Auto-save drafts every 30 seconds when dirty
+  // Auto-save drafts every 30 seconds AND when app goes to background
   useEffect(() => {
     const timer = setInterval(() => {
       const s = useEditorStore.getState();
@@ -219,7 +245,19 @@ export function InlineWorkspaceEditor({
         persistElements({ silent: true });
       }
     }, 30_000);
-    return () => clearInterval(timer);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        const s = useEditorStore.getState();
+        if (s.saveStatus === "dirty") {
+          persistElements({ silent: true });
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [persistElements]);
 
   // Keyboard shortcuts: Delete, Ctrl/Cmd+Z, Ctrl/Cmd+Y, Ctrl/Cmd+S, Arrow keys to nudge
@@ -267,16 +305,35 @@ export function InlineWorkspaceEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [persistElements, store]);
 
-  const placeSessionAsset = (asset: SessionAssetResult, pageIdx = store.currentPage) => {
+  const recordSessionAsset = (asset: SessionAssetResult) => {
+    if (asset.kind === "signature") {
+      setSessionUsedSignatures((prev) =>
+        prev.some((x) => x.data_url === asset.data_url) ? prev : [asset, ...prev]
+      );
+    } else {
+      setSessionUsedStamps((prev) =>
+        prev.some((x) => x.data_url === asset.data_url) ? prev : [asset, ...prev]
+      );
+    }
+  };
+
+  const placeSessionAsset = (
+    asset: SessionAssetResult,
+    pageIdx = store.currentPage,
+    xCenterNorm?: number,
+    yCenterNorm?: number
+  ) => {
     if (!doc) return;
-    if (asset.kind === "signature") setSessionSignature(asset);
-    else setSessionStamp(asset);
+    recordSessionAsset(asset);
 
     const pMeta = doc.pages[pageIdx] || doc.pages[0];
     const ratio = asset.height_px / Math.max(1, asset.width_px);
     const wNorm = asset.kind === "stamp" ? 0.17 : 0.24;
     const hNorm = clampNorm((wNorm * pMeta.width_pt * ratio) / Math.max(1, pMeta.height_pt), 0.04, 0.42);
     const maxOrder = store.elements.reduce((m, e) => Math.max(m, e.layer_order), 0);
+
+    const xNorm = xCenterNorm !== undefined ? clampNorm(xCenterNorm - wNorm / 2, 0, 1 - wNorm) : 0.35;
+    const yNorm = yCenterNorm !== undefined ? clampNorm(yCenterNorm - hNorm / 2, 0, 1 - hNorm) : 0.65;
 
     store.addElement({
       id: crypto.randomUUID(),
@@ -285,8 +342,8 @@ export function InlineWorkspaceEditor({
       asset_id: null,
       asset_kind: asset.kind,
       element_type: asset.kind,
-      x_norm: 0.35,
-      y_norm: 0.65,
+      x_norm: xNorm,
+      y_norm: yNorm,
       width_norm: wNorm,
       height_norm: hNorm,
       rotation_deg: 0,
@@ -296,6 +353,68 @@ export function InlineWorkspaceEditor({
       maintain_aspect_ratio: true,
       payload: { name: asset.name, image_data_url: asset.data_url },
     });
+  };
+
+  const handleAssetChosen = (asset: SessionAssetResult) => {
+    recordSessionAsset(asset);
+    if (replacingElementId && doc) {
+      const target = store.elements.find((x) => x.id === replacingElementId);
+      if (target) {
+        const pMeta = doc.pages[target.page_index] || doc.pages[0];
+        const ratio = asset.height_px / Math.max(1, asset.width_px);
+        const hNorm = clampNorm((target.width_norm * pMeta.width_pt * ratio) / Math.max(1, pMeta.height_pt), 0.04, 0.45);
+        store.updateElement(
+          target.id,
+          {
+            height_norm: hNorm,
+            payload: { ...target.payload, name: asset.name, image_data_url: asset.data_url },
+          },
+          true
+        );
+        pushToast(`Updated ${asset.kind}`, "success");
+      }
+      setReplacingElementId(null);
+      return;
+    }
+    setPendingPlacement(asset);
+    pushToast(`Tap anywhere on a page to place "${asset.name}"`, "info");
+  };
+
+  const duplicatePlacedElement = (el: EditorElement) => {
+    if (!doc) return;
+    const maxOrder = store.elements.reduce((m, e) => Math.max(m, e.layer_order), 0);
+    store.addElement({
+      ...el,
+      id: crypto.randomUUID(),
+      x_norm: clampNorm(el.x_norm + 0.03, 0, 1 - el.width_norm),
+      y_norm: clampNorm(el.y_norm + 0.03, 0, 1 - el.height_norm),
+      layer_order: maxOrder + 1,
+    });
+  };
+
+  const openChangePickerFor = (el: EditorElement) => {
+    setReplacingElementId(el.id);
+    if (el.element_type === "signature") setShowSigModal(true);
+    else if (el.element_type === "stamp") setShowStampModal(true);
+  };
+
+  const saveDocumentTitle = async () => {
+    if (!doc) return;
+    const clean = titleDraft.trim();
+    setRenamingTitle(false);
+    if (!clean || clean === doc.title) return;
+    try {
+      await apiRequest(`/documents/${doc.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: clean }),
+      });
+      setDoc({ ...doc, title: clean });
+      setExportTitle(clean);
+      onDocumentChanged?.();
+      pushToast("Document renamed", "success");
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Rename failed", "error");
+    }
   };
 
   const placeTextLayer = (kind: "text" | "date" | "initials", pageIdx = store.currentPage) => {
@@ -328,6 +447,7 @@ export function InlineWorkspaceEditor({
 
   const startDragMove = (e: React.PointerEvent, el: EditorElement, pageW: number, pageH: number) => {
     e.stopPropagation();
+    if (multiTouchActiveRef.current) return;
     store.selectElement(el.id, e.shiftKey);
     if (el.locked) return;
     const snapshot = store.elements;
@@ -338,6 +458,7 @@ export function InlineWorkspaceEditor({
     let moved = false;
 
     const onMove = (ev: PointerEvent) => {
+      if (multiTouchActiveRef.current) return;
       moved = true;
       const dx = (ev.clientX - startX) / Math.max(1, pageW);
       const dy = (ev.clientY - startY) / Math.max(1, pageH);
@@ -354,6 +475,31 @@ export function InlineWorkspaceEditor({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       if (moved) store.commitHistorySnapshot(snapshot);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const startRotateDrag = (e: React.PointerEvent, el: EditorElement, pageW: number, pageH: number) => {
+    e.stopPropagation();
+    if (el.locked || multiTouchActiveRef.current) return;
+    const pageEl = pageRefs.current[el.page_index];
+    if (!pageEl) return;
+    const rect = pageEl.getBoundingClientRect();
+    const box = normToPixelBox(el, pageW, pageH);
+    const cx = rect.left + box.left + box.width / 2;
+    const cy = rect.top + box.top + box.height / 2;
+    const snapshot = store.elements;
+
+    const onMove = (ev: PointerEvent) => {
+      const angleRad = Math.atan2(ev.clientY - cy, ev.clientX - cx);
+      const deg = Math.round(((angleRad * 180) / Math.PI + 90 + 360) % 360);
+      store.updateElement(el.id, { rotation_deg: deg }, false);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      store.commitHistorySnapshot(snapshot);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -457,44 +603,80 @@ export function InlineWorkspaceEditor({
     : null;
 
   const toolbarItems = [
-    { icon: MousePointer2, label: "Select / Move", active: store.activeTool === "select", onClick: () => store.setActiveTool("select") },
-    { icon: Type, label: "Add Text", onClick: () => placeTextLayer("text") },
+    { icon: MousePointer2, label: "Select", active: store.activeTool === "select", onClick: () => store.setActiveTool("select") },
+    { icon: Type, label: "Text", onClick: () => placeTextLayer("text") },
     {
       icon: PenTool,
       label: "Signature",
       onClick: () => {
-        if (sessionSignature) placeSessionAsset(sessionSignature);
-        else setShowSigModal(true);
+        setReplacingElementId(null);
+        setShowSigModal(true);
       },
     },
     {
       icon: Stamp,
       label: "Stamp",
       onClick: () => {
-        if (sessionStamp) placeSessionAsset(sessionStamp);
-        else setShowStampModal(true);
+        setReplacingElementId(null);
+        setShowStampModal(true);
       },
     },
-    { icon: Calendar, label: "Add Date", onClick: () => placeTextLayer("date") },
+    { icon: Calendar, label: "Date", onClick: () => placeTextLayer("date") },
     { icon: CaseSensitive, label: "Initials", onClick: () => placeTextLayer("initials") },
     { icon: ZoomIn, label: "Zoom In", onClick: () => store.setZoom(Math.min(2.5, +(store.zoom + 0.15).toFixed(2))) },
     { icon: ZoomOut, label: "Zoom Out", onClick: () => store.setZoom(Math.max(0.5, +(store.zoom - 0.15).toFixed(2))) },
     { icon: Maximize2, label: "Fit Width", onClick: () => store.setZoom(1.0, "width") },
-    { icon: RotateCw, label: "Rotate Page", onClick: () => setPageRotOffset((r) => (r + 90) % 360) },
-    { icon: Undo2, label: "Undo (Ctrl+Z)", disabled: store.past.length === 0, onClick: () => store.undo() },
-    { icon: Redo2, label: "Redo (Ctrl+Y)", disabled: store.future.length === 0, onClick: () => store.redo() },
-    { icon: Save, label: "Save (Ctrl+S)", onClick: () => persistElements() },
-    { icon: Download, label: "Export PDF", onClick: () => { setExportTitle(doc.title); setShowExportModal(true); } },
-    { icon: Trash2, label: "Delete Selected", disabled: !selectedEl, onClick: () => store.deleteSelected() },
-    { icon: X, label: "Close Workspace", onClick: onClose },
+    { icon: RotateCw, label: "Rotate", onClick: () => setPageRotOffset((r) => (r + 90) % 360) },
+    { icon: Undo2, label: "Undo", disabled: store.past.length === 0, onClick: () => store.undo() },
+    { icon: Redo2, label: "Redo", disabled: store.future.length === 0, onClick: () => store.redo() },
+    { icon: Trash2, label: "Delete", disabled: !selectedEl, onClick: () => store.deleteSelected() },
   ];
 
   return (
-    <div className="flex flex-col h-[calc(100vh-5rem)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-      {/* Compact Workspace Status Strip */}
-      <div className="h-10 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-semibold truncate max-w-[200px] sm:max-w-md">{doc.title}</span>
+    <div className="flex flex-col h-[calc(100dvh-3.5rem)] md:h-[calc(100vh-4.75rem)] md:rounded-xl md:border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+      {/* Top Workspace Bar: Close (X) at left, tap-to-rename title, Saved status, Save, Export */}
+      <div className="h-12 px-2 sm:px-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <button
+            type="button"
+            title="Close Workspace"
+            aria-label="Close Workspace"
+            onClick={onClose}
+            className="min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--bg-subtle)] shrink-0 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          {renamingTitle ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveDocumentTitle();
+              }}
+              className="flex items-center gap-1"
+            >
+              <input
+                type="text"
+                autoFocus
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={saveDocumentTitle}
+                aria-label="Document title"
+                className="h-8 w-36 sm:w-56 rounded border border-[#4F46E5] bg-[var(--bg-surface)] px-2 text-xs font-semibold outline-none"
+              />
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setTitleDraft(doc.title);
+                setRenamingTitle(true);
+              }}
+              title="Tap to rename document"
+              className="font-semibold truncate max-w-[110px] sm:max-w-[260px] text-left hover:text-[#4F46E5] cursor-pointer"
+            >
+              {doc.title}
+            </button>
+          )}
           <Badge variant={store.saveStatus === "saved" ? "success" : "warning"}>
             {store.saveStatus === "saving"
               ? "Saving..."
@@ -502,42 +684,70 @@ export function InlineWorkspaceEditor({
               ? savedTimeLabel
                 ? `Saved ${savedTimeLabel}`
                 : "Saved"
-              : "Unsaved"}
+              : "Unsaved changes"}
           </Badge>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {sessionSignature && (
-            <button
-              type="button"
-              onClick={() => setShowSigModal(true)}
-              title="New Signature"
-              className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px] hover:bg-[var(--bg-subtle)] cursor-pointer flex items-center gap-1"
-            >
-              <PenTool className="h-3 w-3" /> New Sign
-            </button>
-          )}
-          {sessionStamp && (
-            <button
-              type="button"
-              onClick={() => setShowStampModal(true)}
-              title="New Stamp"
-              className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px] hover:bg-[var(--bg-subtle)] cursor-pointer flex items-center gap-1"
-            >
-              <Stamp className="h-3 w-3" /> New Stamp
-            </button>
-          )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => persistElements()}
+            aria-label="Save (Ctrl+S)"
+            title="Save Draft (Ctrl+S)"
+            className="h-8 px-2.5"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>Save</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => persistElements({ finalSigned: true })}
+            aria-label="Mark as Signed"
+            title="Mark as Signed"
+            className="hidden sm:inline-flex h-8 px-2.5"
+          >
+            <Check className="h-3.5 w-3.5 text-[#16A34A]" />
+            <span>Mark Signed</span>
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setExportTitle(doc.title);
+              setShowExportModal(true);
+            }}
+            aria-label="Export PDF"
+            title="Export PDF"
+            className="h-8 px-2.5"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export</span>
+          </Button>
           <button
             type="button"
             title={rightOpen ? "Hide panel" : "Show pages & layers"}
             aria-label="Toggle right panel"
             onClick={() => setRightOpen((v) => !v)}
-            className="hidden md:inline-flex h-7 w-7 rounded border border-[var(--border-subtle)] items-center justify-center hover:bg-[var(--bg-subtle)] cursor-pointer"
+            className="hidden md:inline-flex h-8 w-8 rounded-lg border border-[var(--border-subtle)] items-center justify-center hover:bg-[var(--bg-subtle)] cursor-pointer"
           >
             {rightOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
           </button>
         </div>
       </div>
+
+      {pendingPlacement && (
+        <div className="px-3 py-1.5 bg-[#4F46E5] text-white text-xs font-medium flex items-center justify-between gap-2 shrink-0">
+          <span className="truncate">Tap anywhere on a page to place &ldquo;{pendingPlacement.name}&rdquo;</span>
+          <button
+            type="button"
+            onClick={() => setPendingPlacement(null)}
+            className="px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 text-[11px] font-semibold cursor-pointer shrink-0"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
       {/* Main 3-Pane Workspace */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row relative">
@@ -565,11 +775,13 @@ export function InlineWorkspaceEditor({
           })}
         </aside>
 
-        {/* Center Document Viewer (with Pinch-to-Zoom) */}
+        {/* Center Document Viewer (with Pinch-to-Zoom & 2-finger guard) */}
         <div
+          ref={viewerRef}
           onClick={() => store.clearSelection()}
           onTouchStart={(e) => {
-            if (e.touches.length === 2) {
+            if (e.touches.length >= 2) {
+              multiTouchActiveRef.current = true;
               const dx = e.touches[0].clientX - e.touches[1].clientX;
               const dy = e.touches[0].clientY - e.touches[1].clientY;
               pinchStartRef.current = { dist: Math.hypot(dx, dy), zoom: store.zoom };
@@ -583,13 +795,17 @@ export function InlineWorkspaceEditor({
               store.setZoom(Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2))));
             }
           }}
-          onTouchEnd={() => {
-            pinchStartRef.current = null;
+          onTouchEnd={(e) => {
+            if (e.touches.length < 2) {
+              pinchStartRef.current = null;
+              multiTouchActiveRef.current = false;
+            }
           }}
-          className="flex-1 min-w-0 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-6 pb-20 md:pb-6 flex flex-col items-center gap-5"
+          className="flex-1 min-w-0 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-6 pb-24 md:pb-6 space-y-5"
         >
           {doc.pages.map((p) => {
-            const baseW = Math.min(760, p.width_pt * 1.12);
+            const maxFitW = Math.max(240, viewerWidth - 28);
+            const baseW = Math.min(maxFitW, 760, p.width_pt * 1.12);
             const pageW = Math.round(baseW * store.zoom);
             const pageH = Math.round(pageW * (p.height_pt / Math.max(1, p.width_pt)));
             const pageEls = store.elements
@@ -605,10 +821,21 @@ export function InlineWorkspaceEditor({
                 onClick={(e) => {
                   e.stopPropagation();
                   store.setCurrentPage(p.page_index);
+                  if (pendingPlacement) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const xCenter = (e.clientX - rect.left) / Math.max(1, rect.width);
+                    const yCenter = (e.clientY - rect.top) / Math.max(1, rect.height);
+                    placeSessionAsset(pendingPlacement, p.page_index, xCenter, yCenter);
+                    setPendingPlacement(null);
+                  } else {
+                    store.clearSelection();
+                  }
                 }}
                 data-testid={`pdf-page-${p.page_index}`}
                 style={{ width: pageW, height: pageH, transform: pageRotOffset ? `rotate(${pageRotOffset}deg)` : undefined }}
-                className="relative bg-white shadow-lg shrink-0 select-none transition-transform"
+                className={`relative mx-auto bg-white shadow-lg shrink-0 select-none transition-transform ${
+                  pendingPlacement ? "cursor-crosshair ring-2 ring-[#4F46E5]/50" : ""
+                }`}
               >
                 <PdfPageCanvas
                   pdfDoc={pdfJsDoc}
@@ -628,6 +855,12 @@ export function InlineWorkspaceEditor({
                       key={el.id}
                       data-testid={`editor-element-${el.id}`}
                       onPointerDown={(e) => startDragMove(e, el, pageW, pageH)}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        if (el.element_type === "signature" || el.element_type === "stamp") {
+                          openChangePickerFor(el);
+                        }
+                      }}
                       onClick={(e) => {
                         e.stopPropagation();
                         store.selectElement(el.id, e.shiftKey);
@@ -669,18 +902,74 @@ export function InlineWorkspaceEditor({
 
                       {isSel && !el.locked && (
                         <>
+                          {/* Floating Mini-Toolbar above selected item */}
+                          <div
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ transform: `rotate(${-el.rotation_deg}deg)` }}
+                            className="absolute -top-12 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg px-1.5 py-1 whitespace-nowrap"
+                          >
+                            {(el.element_type === "signature" || el.element_type === "stamp") && (
+                              <button
+                                type="button"
+                                title="Change"
+                                aria-label="Change item"
+                                onClick={() => openChangePickerFor(el)}
+                                className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center text-[#4F46E5] cursor-pointer"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Rotate +15°"
+                              aria-label="Rotate item"
+                              onClick={() =>
+                                store.updateElement(el.id, { rotation_deg: (el.rotation_deg + 15) % 360 }, true)
+                              }
+                              className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center cursor-pointer"
+                            >
+                              <RotateCw className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Duplicate"
+                              aria-label="Duplicate item"
+                              onClick={() => duplicatePlacedElement(el)}
+                              className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center cursor-pointer"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete"
+                              aria-label="Delete item"
+                              onClick={() => store.deleteSelected()}
+                              className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 text-[#DC2626] flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {/* Top Rotate Handle */}
+                          <div
+                            onPointerDown={(e) => startRotateDrag(e, el, pageW, pageH)}
+                            title="Drag to rotate"
+                            className="absolute -top-6 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-[#4F46E5] border-2 border-white shadow cursor-grab touch-none"
+                          />
+
                           {(["nw", "ne", "sw", "se"] as const).map((corner) => (
                             <div
                               key={corner}
                               onPointerDown={(e) => startResize(e, el, corner, pageW, pageH)}
-                              className={`absolute h-3.5 w-3.5 rounded-full bg-white border-2 border-[#4F46E5] touch-none ${
+                              className={`absolute h-4 w-4 sm:h-3.5 sm:w-3.5 rounded-full bg-white border-2 border-[#4F46E5] touch-none ${
                                 corner === "nw"
-                                  ? "-top-1.5 -left-1.5 cursor-nwse-resize"
+                                  ? "-top-2 -left-2 cursor-nwse-resize"
                                   : corner === "ne"
-                                  ? "-top-1.5 -right-1.5 cursor-nesw-resize"
+                                  ? "-top-2 -right-2 cursor-nesw-resize"
                                   : corner === "sw"
-                                  ? "-bottom-1.5 -left-1.5 cursor-nesw-resize"
-                                  : "-bottom-1.5 -right-1.5 cursor-nwse-resize"
+                                  ? "-bottom-2 -left-2 cursor-nesw-resize"
+                                  : "-bottom-2 -right-2 cursor-nwse-resize"
                               }`}
                             />
                           ))}
@@ -808,8 +1097,11 @@ export function InlineWorkspaceEditor({
           </aside>
         )}
 
-        {/* Mobile Bottom Horizontally Scrollable Workspace Toolbar (< 768px) */}
-        <div className="md:hidden fixed bottom-14 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+        {/* Mobile Bottom Horizontally Scrollable Workspace Toolbar (< 768px) — replaces app bottom nav */}
+        <div
+          aria-label="Workspace tools"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-2.5 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 overflow-x-auto scroll-px-2.5"
+        >
           {toolbarItems.map((it) => {
             const Icon = it.icon;
             return (
@@ -820,34 +1112,134 @@ export function InlineWorkspaceEditor({
                 aria-label={it.label}
                 disabled={it.disabled}
                 onClick={it.onClick}
-                className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
+                className={`min-h-[44px] min-w-[54px] px-2 rounded-xl border shrink-0 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium disabled:opacity-40 cursor-pointer ${
+                  it.active
+                    ? "bg-[#4F46E5] text-white border-[#4F46E5]"
+                    : "border-[var(--border-subtle)] text-[var(--text-primary)]"
+                }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="leading-none whitespace-nowrap">{it.label}</span>
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setMobileItemsOpen(true)}
+            aria-label="Items on this page"
+            className="min-h-[44px] min-w-[56px] px-2 rounded-xl border border-[var(--border-subtle)] shrink-0 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[var(--text-primary)] cursor-pointer"
+          >
+            <Layers className="h-4 w-4 shrink-0" />
+            <span className="leading-none whitespace-nowrap">Items ({store.elements.length})</span>
+          </button>
         </div>
       </div>
+
+      {/* Mobile Items on This Page Bottom Sheet */}
+      {mobileItemsOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-black/50 flex items-end"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileItemsOpen(false);
+          }}
+        >
+          <div className="w-full max-h-[75dvh] rounded-t-2xl border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold flex items-center gap-1.5">
+                <Layers className="h-4 w-4 text-[#4F46E5]" /> Items on this page ({store.elements.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMobileItemsOpen(false)}
+                aria-label="Close items list"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {store.elements.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)] py-4 text-center">No items placed yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {store.elements.map((el) => {
+                  const thumb = el.payload?.image_data_url as string | undefined;
+                  return (
+                    <div
+                      key={el.id}
+                      onClick={() => {
+                        store.selectElement(el.id);
+                        setMobileItemsOpen(false);
+                        pageRefs.current[el.page_index]?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="rounded-xl border border-[var(--border-subtle)] p-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="h-9 w-9 rounded border border-[var(--border-subtle)] transparency-checkerboard flex items-center justify-center shrink-0 overflow-hidden">
+                          {thumb ? (
+                            <img src={thumb} alt={el.element_type} className="max-h-full max-w-full object-contain" />
+                          ) : (
+                            <Type className="h-4 w-4 text-[var(--text-muted)]" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold truncate capitalize">
+                            {String(el.payload?.name || el.element_type)}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            {el.element_type} · Page {el.page_index + 1}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${el.element_type}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          store.selectElement(el.id);
+                          store.deleteSelected();
+                        }}
+                        className="min-h-[44px] min-w-[44px] rounded-lg text-[#DC2626] flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Inline Session-Only Signature Modal */}
       {showSigModal && (
         <SessionSignatureModal
+          title={replacingElementId ? "Change Signature (Session Only)" : "Add Signature (Session Only)"}
+          usedInDocument={sessionUsedSignatures}
           onSelect={(asset) => {
-            placeSessionAsset(asset);
+            handleAssetChosen(asset);
             setShowSigModal(false);
           }}
-          onClose={() => setShowSigModal(false)}
+          onClose={() => {
+            setShowSigModal(false);
+            setReplacingElementId(null);
+          }}
         />
       )}
 
-      {/* Inline Session-Only Stamp Modal */}
+      {/* Inline Session-Only Stamp Picker */}
       {showStampModal && (
         <SessionStampModal
+          title={replacingElementId ? "Change Stamp (Session Only)" : "Choose Stamp (Session Only)"}
+          usedInDocument={sessionUsedStamps}
           onSelect={(asset) => {
-            placeSessionAsset(asset);
+            handleAssetChosen(asset);
             setShowStampModal(false);
           }}
-          onClose={() => setShowStampModal(false)}
+          onClose={() => {
+            setShowStampModal(false);
+            setReplacingElementId(null);
+          }}
         />
       )}
 
@@ -865,6 +1257,7 @@ export function InlineWorkspaceEditor({
                 type="text"
                 value={exportTitle}
                 onChange={(e) => setExportTitle(e.target.value)}
+                disabled={exporting}
                 className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm"
               />
             </div>
@@ -872,16 +1265,27 @@ export function InlineWorkspaceEditor({
               <input
                 type="checkbox"
                 checked={markSigned}
+                disabled={exporting}
                 onChange={(e) => setMarkSigned(e.target.checked)}
                 className="h-4 w-4 accent-[#4F46E5]"
               />
               <span>Mark document status as Signed</span>
             </label>
+            {exporting && (
+              <div className="space-y-1.5 rounded-lg bg-[#4F46E5]/5 border border-[#4F46E5]/30 p-3">
+                <p className="text-xs font-semibold text-[#4F46E5]">
+                  Flattening {doc.page_count} page(s) into PDF...
+                </p>
+                <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                  <div className="h-full w-2/3 bg-[#4F46E5] rounded-full animate-pulse" />
+                </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => window.print()}>
+              <Button variant="outline" size="sm" disabled={exporting} onClick={() => window.print()}>
                 <Printer className="h-3.5 w-3.5" /> Print
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setShowExportModal(false)}>
+              <Button variant="outline" size="sm" disabled={exporting} onClick={() => setShowExportModal(false)}>
                 <X className="h-3.5 w-3.5" /> Cancel
               </Button>
               <Button size="sm" disabled={exporting} onClick={handleExport}>

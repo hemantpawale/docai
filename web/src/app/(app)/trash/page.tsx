@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCcw, Trash2, XCircle } from "lucide-react";
+import { FileText, RotateCcw, Trash2, XCircle } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/utils";
 import { Badge, Button, Card, ErrorState, PageSkeleton } from "@/components/ui/primitives";
@@ -12,6 +12,7 @@ interface TrashDoc {
   id: string;
   title: string;
   file_size_bytes: number;
+  thumbnail_url?: string | null;
   deleted_at: string;
   days_remaining?: number | null;
 }
@@ -106,8 +107,19 @@ export default function TrashPage() {
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {items.map((doc) => (
                   <tr key={doc.id} className="hover:bg-[var(--bg-subtle)]/40">
-                    <td className="py-2 pl-3.5 pr-2 font-semibold text-sm truncate max-w-[180px] sm:max-w-[300px]">
-                      {doc.title}
+                    <td className="py-2 pl-3.5 pr-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-7 h-9 rounded border border-[var(--border-subtle)] bg-white overflow-hidden shrink-0 flex items-center justify-center">
+                          {doc.thumbnail_url ? (
+                            <img src={doc.thumbnail_url} alt={doc.title} className="w-full h-full object-cover" />
+                          ) : (
+                            <FileText className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          )}
+                        </div>
+                        <span className="font-semibold text-sm truncate max-w-[140px] sm:max-w-[280px]">
+                          {doc.title}
+                        </span>
+                      </div>
                     </td>
                     <td className="hidden sm:table-cell py-2 px-2.5 text-xs text-[var(--text-secondary)] whitespace-nowrap">
                       {formatBytes(doc.file_size_bytes)}
@@ -130,18 +142,20 @@ export default function TrashPage() {
                             pushToast("Document restored", "success");
                             refetch();
                           }}
-                          className="h-8 w-8 rounded-lg border border-[var(--border-subtle)] inline-flex items-center justify-center text-[#16A34A] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                          className="min-h-[36px] sm:h-8 px-2 sm:px-0 sm:w-8 rounded-lg border border-[var(--border-subtle)] inline-flex items-center justify-center gap-1 text-xs font-medium text-[#16A34A] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
                         >
-                          <RotateCcw className="h-4 w-4" />
+                          <RotateCcw className="h-4 w-4 shrink-0" />
+                          <span className="sm:hidden">Restore</span>
                         </button>
                         <button
                           type="button"
                           title="Delete permanently"
                           aria-label={`Delete ${doc.title} permanently`}
                           onClick={() => setConfirmPermanentId(doc.id)}
-                          className="h-8 w-8 rounded-lg border border-[var(--border-subtle)] inline-flex items-center justify-center text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                          className="min-h-[36px] sm:h-8 px-2 sm:px-0 sm:w-8 rounded-lg border border-[var(--border-subtle)] inline-flex items-center justify-center gap-1 text-xs font-medium text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                         >
-                          <XCircle className="h-4 w-4" />
+                          <XCircle className="h-4 w-4 shrink-0" />
+                          <span className="sm:hidden">Delete</span>
                         </button>
                       </div>
                     </td>

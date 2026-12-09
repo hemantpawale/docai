@@ -483,6 +483,89 @@ def restore_document(doc_id: str, user: User = Depends(get_current_user), db: Se
     return {"status": "restored", "id": doc.id}
 
 
+@router.post("/{doc_id}/duplicate", status_code=201)
+def duplicate_document(doc_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    src = assert_document_access(db, doc_id, user)
+    storage = get_storage_service()
+    ext = (src.original_filename.rsplit(".", 1)[-1] if "." in src.original_filename else "pdf").lower()
+    copy_doc = Document(
+        owner_id=user.id,
+        organization_id=src.organization_id,
+        title=f"{src.title} (Copy)"[:240],
+        original_filename=src.original_filename,
+        original_mime_type=src.original_mime_type,
+        file_size_bytes=src.file_size_bytes,
+        file_hash=src.file_hash,
+        page_count=src.page_count,
+        status="draft",
+        has_digital_signature=src.has_digital_signature,
+        password_hash=src.password_hash,
+        original_storage_key="",
+        pdf_storage_key="",
+    )
+    db.add(copy_doc)
+    db.flush()
+
+    orig_key = f"documents/{user.id}/{copy_doc.id}/original.{ext}"
+    pdf_key = f"documents/{user.id}/{copy_doc.id}/working.pdf"
+    storage.put_bytes(orig_key, storage.get_bytes(src.original_storage_key), content_type=src.original_mime_type)
+    storage.put_bytes(pdf_key, storage.get_bytes(src.pdf_storage_key), content_type="application/pdf")
+    copy_doc.original_storage_key = orig_key
+    copy_doc.pdf_storage_key = pdf_key
+
+    src_pages = db.scalars(
+        select(DocumentPage).where(DocumentPage.document_id == src.id).order_by(DocumentPage.page_index.asc())
+    ).all()
+    for p in src_pages:
+        t_key = f"documents/{user.id}/{copy_doc.id}/thumbs/page_{p.page_index}.png"
+        if p.thumbnail_key:
+            storage.put_bytes(t_key, storage.get_bytes(p.thumbnail_key), content_type="image/png")
+        else:
+            t_key = None
+        if p.page_index == 0:
+            copy_doc.thumbnail_key = t_key
+        db.add(
+            DocumentPage(
+                document_id=copy_doc.id,
+                page_index=p.page_index,
+                width_pt=p.width_pt,
+                height_pt=p.height_pt,
+                rotation=p.rotation,
+                crop_box=p.crop_box,
+                media_box=p.media_box,
+                thumbnail_key=t_key,
+                extracted_text=p.extracted_text,
+            )
+        )
+
+    src_elements = db.scalars(
+        select(DocumentElement).where(DocumentElement.document_id == src.id).order_by(DocumentElement.layer_order.asc())
+    ).all()
+    for el in src_elements:
+        db.add(
+            DocumentElement(
+                document_id=copy_doc.id,
+                page_index=el.page_index,
+                asset_id=el.asset_id,
+                asset_kind=el.asset_kind,
+                element_type=el.element_type,
+                x_norm=el.x_norm,
+                y_norm=el.y_norm,
+                width_norm=el.width_norm,
+                height_norm=el.height_norm,
+                rotation_deg=el.rotation_deg,
+                opacity=el.opacity,
+                layer_order=el.layer_order,
+                locked=el.locked,
+                payload=el.payload,
+            )
+        )
+
+    db.commit()
+    db.refresh(copy_doc)
+    return _serialize_doc_summary(copy_doc, storage)
+
+
 @router.delete("/{doc_id}/permanent")
 def permanent_delete_document(doc_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     doc = assert_document_access(db, doc_id, user, allow_trash=True)

@@ -15,11 +15,11 @@ export default function SignaturesPage() {
         <div className="flex items-baseline gap-2.5">
           <h1 className="text-xl font-bold tracking-tight">Signatures</h1>
           <span className="text-xs text-[var(--text-secondary)]">
-            Session-only creation tool (not persisted across documents)
+            Signatures are created per document for your security.
           </span>
         </div>
         <Button size="sm" onClick={() => setShowCreate(true)} title="Create new signature">
-          <Plus className="h-4 w-4" /> Create new
+          <Plus className="h-4 w-4" /> Create new signature
         </Button>
       </div>
 
@@ -38,10 +38,10 @@ export default function SignaturesPage() {
             <PenTool className="h-5 w-5" />
           </div>
           <p className="text-sm font-medium text-[var(--text-secondary)]">
-            Signatures are created per editing session and never stored in a library.
+            Signatures are created per document for your security.
           </p>
           <Button size="sm" onClick={() => setShowCreate(true)}>
-            <Plus className="h-4 w-4" /> Create new
+            <Plus className="h-4 w-4" /> Create new signature
           </Button>
         </Card>
       )}

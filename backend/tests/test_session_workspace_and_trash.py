@@ -170,10 +170,14 @@ def test_document_password_unlock_and_trash_bulk_lifecycle(client):
     assert len(trash_list["items"]) == 2
     assert trash_list["items"][0]["days_remaining"] == 30
 
-    # Restore one document
+    # Restore one document and duplicate it
     restore = client.post(f"/api/v1/documents/{doc_id_1}/restore", headers=hdrs)
     assert restore.status_code == 200
     assert restore.json()["status"] == "restored"
+
+    dup = client.post(f"/api/v1/documents/{doc_id_1}/duplicate", headers=hdrs)
+    assert dup.status_code == 201
+    assert dup.json()["title"].endswith("(Copy)")
 
     # Empty remaining trash
     empty = client.post("/api/v1/documents/trash/empty", headers=hdrs)

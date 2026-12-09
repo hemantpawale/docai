@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
-import { useTheme } from "@/components/providers";
+import { useTheme, useWorkspaceUi } from "@/components/providers";
 import { Button } from "@/components/ui/primitives";
 import { DocSignLogo } from "@/components/layout/DocSignLogo";
 
@@ -32,6 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { user, initialized, loading, guestAttempted, authError, logout, ensureGuestSession } = useAuthStore();
   const { theme, setTheme } = useTheme();
+  const { workspaceOpen } = useWorkspaceUi();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   React.useEffect(() => {
@@ -148,7 +149,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 px-3 py-3 sm:px-5 sm:py-4 max-w-7xl w-full mx-auto pb-20 md:pb-6">
+      <main
+        className={cn(
+          "flex-1 max-w-7xl w-full mx-auto",
+          workspaceOpen
+            ? "p-0 sm:px-4 sm:py-2"
+            : "px-3 py-3 sm:px-5 sm:py-4 pb-20 md:pb-6"
+        )}
+      >
         {initialized && !loading && !user && guestAttempted && authError ? (
           <div className="max-w-md mx-auto mt-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center space-y-4 shadow-sm">
             <h2 className="text-lg font-bold">Workspace Server Unavailable</h2>
@@ -167,33 +175,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar (< 768px) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur grid grid-cols-4 items-center px-2 pb-[env(safe-area-inset-bottom)]"
-      >
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = isNavActive(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              title={item.label}
-              aria-label={item.label}
-              className={cn(
-                "flex flex-col items-center justify-center gap-0.5 h-11 rounded-lg transition-colors",
-                active
-                  ? "text-[#4F46E5] bg-indigo-50/70 dark:bg-indigo-950/50"
-                  : "text-[var(--text-secondary)]"
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="hidden sm:inline text-[10px] font-semibold leading-none">{item.label}</span>
-            </Link>
-          );
-        })}
-      </nav>
+      {/* Mobile Bottom App Navigation (< 768px) — hidden while Workspace is open */}
+      {!workspaceOpen && (
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 min-h-[60px] border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur grid grid-cols-4 items-center px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+        >
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = isNavActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={item.label}
+                aria-label={item.label}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-0.5 min-h-[44px] rounded-xl px-1 py-1 transition-colors",
+                  active
+                    ? "bg-[#4F46E5] text-white font-bold shadow-xs"
+                    : "text-[var(--text-secondary)] font-medium hover:bg-[var(--bg-subtle)]"
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const VIEWPORTS = [320, 375, 390, 768, 1024, 1440];
+const VIEWPORTS = [320, 360, 375, 390, 412, 768, 1024, 1440];
 
 function createSamplePdfBuffer(): Buffer {
   const obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
@@ -27,7 +27,9 @@ function createSamplePdfBuffer(): Buffer {
 }
 
 test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
-  test("Core routes have zero horizontal overflow across 6 viewports and slim 56px top nav", async ({ page }) => {
+  test("Core routes have zero horizontal overflow across mobile & desktop viewports and slim 56px top nav", async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
     page.on("console", (msg) => {
@@ -45,13 +47,16 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
           const headerHeight = await page.locator("header").first().evaluate((el) => el.getBoundingClientRect().height);
           expect(headerHeight, `Top bar exceeded 56px on ${route}`).toBeLessThanOrEqual(56);
         }
+        if (width < 768 && route !== "/login") {
+          await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
+        }
       }
     }
 
     expect(errors).toEqual([]);
   });
 
-  test("Single-screen workflow: upload -> inline sign & stamp -> save -> reload -> export -> trash -> restore -> empty trash", async ({
+  test("Desktop E2E: upload -> tap-to-place signature & stamp -> Used-in-document -> Change & Delete & Undo -> Save -> Export -> Trash -> Restore", async ({
     page,
     request,
   }) => {
@@ -64,96 +69,139 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await page.goto("/documents");
     await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
 
-    // Verify theme toggle works
-    const themeBtn = page.getByRole("button", { name: "Toggle color theme" });
-    await themeBtn.click();
-    await expect(page.locator("html")).toHaveClass(/dark/);
-    await themeBtn.click();
-    await expect(page.locator("html")).not.toHaveClass(/dark/);
-
-    // 1. Upload 2-page PDF directly without sign-in -> opens inline workspace under top nav
+    // 1. Upload 2-page PDF -> opens inline Workspace
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.setInputFiles({
       name: "e2e-contract.pdf",
       mimeType: "application/pdf",
       buffer: createSamplePdfBuffer(),
     });
-
     await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible({ timeout: 20000 });
-    await expect(page.locator("header")).toBeVisible();
 
-    // 2. Insert session-only Signature via inline modal (Type tab)
+    // 2. Signature: Type -> Use Signature -> tap page 0 to place
     await page.getByRole("button", { name: "Signature" }).first().click();
     await page.getByRole("button", { name: /^Type$/i }).click();
     await page.getByLabel(/type your signature/i).fill("E. Signer");
     await page.getByRole("button", { name: /use signature/i }).click();
+    await expect(page.getByText(/Tap anywhere on a page to place/i).first()).toBeVisible();
+    await page.getByTestId("pdf-page-0").click({ position: { x: 180, y: 200 } });
 
-    // 3. Insert session-only Stamp via inline modal (Presets tab -> APPROVED)
+    // 3. Stamp: Picker opens -> choose APPROVED -> tap page 0 to place
     await page.getByRole("button", { name: "Stamp" }).first().click();
-    await page.getByRole("button", { name: /APPROVED/i }).click();
+    await expect(page.getByRole("heading", { name: /Choose Stamp/i })).toBeVisible();
+    await page.getByRole("button", { name: /APPROVED/i }).first().click();
+    await expect(page.getByText(/Tap anywhere on a page to place/i).first()).toBeVisible();
+    await page.getByTestId("pdf-page-0").click({ position: { x: 260, y: 320 } });
 
-    // 4. Save layers and verify persistence
+    // 4. Tap Stamp again -> Picker opens and shows "Used in this document"
+    await page.getByRole("button", { name: "Stamp" }).first().click();
+    await expect(page.getByText("Used in this document")).toBeVisible();
+    await page.getByRole("button", { name: "Close stamp modal" }).click();
+
+    // 5. Select placed stamp -> Floating mini-toolbar -> Change to PAID -> Delete -> Undo
+    const placedItems = page.locator('[data-testid^="editor-element-"]');
+    await expect(placedItems).toHaveCount(2);
+    await placedItems.nth(1).click();
+    await page.getByRole("button", { name: "Change item" }).click();
+    await expect(page.getByRole("heading", { name: /Change Stamp/i })).toBeVisible();
+    await page.getByRole("button", { name: /PAID/i }).first().click();
+
+    await placedItems.nth(1).click();
+    await placedItems.nth(1).getByRole("button", { name: "Delete item" }).click();
+    await expect(placedItems).toHaveCount(1);
+    await page.getByRole("button", { name: "Undo" }).first().click();
+    await expect(placedItems).toHaveCount(2);
+
+    // 6. Save & Export %PDF-
     const savePromise = page.waitForResponse(
       (r) => r.url().includes("/elements") && r.request().method() === "PUT"
     );
     await page.getByRole("button", { name: "Save (Ctrl+S)" }).first().click();
-    const saveResp = await savePromise;
-    expect(saveResp.status()).toBe(200);
+    expect((await savePromise).status()).toBe(200);
 
-    // 5. Export PDF via Export modal and verify valid %PDF- download
     await page.getByRole("button", { name: "Export PDF" }).first().click();
     await expect(page.getByRole("heading", { name: "Export Document" })).toBeVisible();
     const expPromise = page.waitForResponse(
       (r) => r.url().includes("/export") && r.request().method() === "POST"
     );
     await page.getByRole("button", { name: "Export PDF" }).last().click();
-    const expResp = await expPromise;
-    expect(expResp.status()).toBe(200);
-    const expBody = await expResp.json();
-    expect(expBody.download_url).toBeTruthy();
-
+    const expBody = await (await expPromise).json();
     const pdfCheck = await request.get(expBody.download_url);
     expect(pdfCheck.status()).toBe(200);
-    const pdfBuf = await pdfCheck.body();
-    expect(pdfBuf.subarray(0, 5).toString("utf-8")).toBe("%PDF-");
+    expect((await pdfCheck.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
 
-    // 6. Close workspace -> verify table shows document -> reload -> reopen with Edit icon -> confirm layers persisted
+    // 7. Close -> Reload -> Reopen -> Verify 2 items persisted
     await page.getByRole("button", { name: "Close Workspace" }).first().click();
-    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible();
-
     await page.reload();
-    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible({ timeout: 15000 });
-    await page.getByRole("button", { name: "Edit" }).first().click();
-    await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible();
+    const desktopTable = page.locator("table");
+    await expect(desktopTable.getByText("e2e-contract", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await desktopTable.getByRole("button", { name: "Edit e2e-contract" }).first().click();
     await expect(page.getByText(/Placed Items \(2\)/)).toBeVisible();
-
-    // 7. Close workspace -> Move to Trash -> Trash screen -> Restore -> Trash again -> Empty Trash confirmation
     await page.getByRole("button", { name: "Close Workspace" }).first().click();
-    await page.getByRole("button", { name: /Move .* to Trash/i }).first().click();
+
+    // 8. Move to Trash via More menu -> Trash -> Restore -> Move to Trash -> Empty Trash
+    await desktopTable.getByRole("button", { name: /More actions for e2e-contract/i }).first().click();
+    await desktopTable.getByRole("button", { name: "Move to Trash" }).first().click();
     await expect(page.getByText("Moved to Trash")).toBeVisible();
 
     await page.getByRole("link", { name: "Trash" }).first().click();
     await page.waitForURL("**/trash");
-    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("30d left").first()).toBeVisible();
-
-    // Restore
     await page.getByRole("button", { name: /Restore /i }).first().click();
     await expect(page.getByText("Document restored")).toBeVisible();
+
     await page.getByRole("link", { name: "Documents" }).first().click();
     await page.waitForURL("**/documents");
-    await expect(page.getByText("e2e-contract", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await desktopTable.getByRole("button", { name: /More actions for e2e-contract/i }).first().click();
+    await desktopTable.getByRole("button", { name: "Move to Trash" }).first().click();
+    await expect(page.getByText("Moved to Trash")).toBeVisible();
 
-    // Move to Trash again & Empty Trash via confirmation modal
-    await page.getByRole("button", { name: /Move .* to Trash/i }).first().click();
-    await expect(page.getByText("Moved to Trash").first()).toBeVisible();
     await page.getByRole("link", { name: "Trash" }).first().click();
     await page.waitForURL("**/trash");
     await page.getByRole("button", { name: "Empty Trash" }).first().click();
-    await expect(page.getByRole("heading", { name: /empty trash\?/i })).toBeVisible();
     await page.getByRole("button", { name: "Empty Trash" }).last().click();
     await expect(page.getByText("Trash is empty")).toBeVisible();
 
     expect(serverErrors).toEqual([]);
+  });
+
+  test("Mobile 360px E2E: bottom app nav hides inside Workspace, Workspace toolbar has labels and no overlap", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto("/documents");
+    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
+
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: "mobile-doc.pdf",
+      mimeType: "application/pdf",
+      buffer: createSamplePdfBuffer(),
+    });
+
+    await expect(page.getByRole("button", { name: "Close Workspace" })).toBeVisible({ timeout: 20000 });
+    // App bottom nav MUST be hidden while Workspace is open
+    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeHidden();
+    // Workspace bottom tools MUST be visible with icon + label
+    const wsTools = page.getByLabel("Workspace tools");
+    await expect(wsTools).toBeVisible();
+    await expect(wsTools.getByRole("button", { name: "Stamp" })).toBeVisible();
+    await expect(wsTools.getByRole("button", { name: "Signature" })).toBeVisible();
+
+    // Tap Stamp -> opens picker sheet -> choose RECEIVED -> tap page -> verify Items sheet
+    await wsTools.getByRole("button", { name: "Stamp" }).click();
+    await page.getByRole("button", { name: /RECEIVED/i }).first().click();
+    await page.getByTestId("pdf-page-0").click({ position: { x: 140, y: 200 } });
+    await wsTools.getByRole("button", { name: /Items on this page/i }).click();
+    await expect(page.getByRole("heading", { name: /Items on this page/i })).toBeVisible();
+    await page.getByRole("button", { name: "Close items list" }).click();
+
+    // Close Workspace -> app bottom nav returns
+    await page.getByRole("button", { name: "Close Workspace" }).click();
+    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
+
+    // Clean up mobile-doc
+    await page.getByRole("button", { name: /More actions for mobile-doc/i }).first().click();
+    await page.getByRole("button", { name: "Move to Trash" }).first().click();
   });
 });

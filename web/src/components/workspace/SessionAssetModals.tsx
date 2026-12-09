@@ -206,12 +206,53 @@ function ImageUploadProgressBox({
   );
 }
 
+function SwipeableSheetContainer({
+  onClose,
+  children,
+}: {
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const startYRef = useRef<number | null>(null);
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-center justify-center md:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        onTouchStart={(e) => {
+          startYRef.current = e.touches[0]?.clientY ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (startYRef.current !== null) {
+            const endY = e.changedTouches[0]?.clientY ?? startYRef.current;
+            if (endY - startYRef.current > 64) {
+              onClose();
+            }
+          }
+          startYRef.current = null;
+        }}
+        className="w-full max-h-[90dvh] md:h-auto md:max-w-lg rounded-t-2xl md:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3.5 overflow-y-auto"
+      >
+        <div className="md:hidden w-10 h-1 rounded-full bg-[var(--border-subtle)] mx-auto shrink-0" />
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function SessionSignatureModal({
   onSelect,
   onClose,
+  usedInDocument = [],
+  title = "Add Signature (Session Only)",
 }: {
   onSelect?: (asset: SessionAssetResult) => void;
   onClose: () => void;
+  usedInDocument?: SessionAssetResult[];
+  title?: string;
 }) {
   const { pushToast } = useToast();
   const [tab, setTab] = useState<"draw" | "type" | "upload">("draw");
@@ -300,22 +341,44 @@ export function SessionSignatureModal({
   const handleUpload = sigUpload.handleUpload;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-center justify-center md:p-4">
-      <div className="w-full h-[92vh] md:h-auto md:max-w-lg rounded-t-2xl md:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl p-5 flex flex-col gap-4 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <PenTool className="h-4 w-4 text-[#4F46E5]" />
-            <h2 className="text-base font-bold">Add Signature (Session Only)</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close signature modal"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <SwipeableSheetContainer onClose={onClose}>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <PenTool className="h-4 w-4 text-[#4F46E5]" />
+          <h2 className="text-base font-bold">{title}</h2>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close signature modal"
+          className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center cursor-pointer"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {usedInDocument.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Used in this document
+          </p>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {usedInDocument.map((item, idx) => (
+              <button
+                key={`${item.name}-${idx}`}
+                type="button"
+                onClick={() => (onSelect ? onSelect(item) : onClose())}
+                className="shrink-0 w-24 rounded-xl border border-[var(--border-subtle)] hover:border-[#4F46E5] p-1.5 flex flex-col items-center gap-1 cursor-pointer"
+              >
+                <div className="h-10 w-full transparency-checkerboard rounded flex items-center justify-center p-1">
+                  <img src={item.data_url} alt={item.name} className="max-h-full max-w-full object-contain" />
+                </div>
+                <span className="text-[10px] font-medium truncate w-full text-center">{item.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
         <div className="grid grid-cols-3 gap-1.5 bg-[var(--bg-subtle)] p-1 rounded-xl text-xs font-semibold">
           {[
@@ -476,17 +539,20 @@ export function SessionSignatureModal({
             />
           </div>
         )}
-      </div>
-    </div>
+    </SwipeableSheetContainer>
   );
 }
 
 export function SessionStampModal({
   onSelect,
   onClose,
+  usedInDocument = [],
+  title = "Choose Stamp (Session Only)",
 }: {
   onSelect?: (asset: SessionAssetResult) => void;
   onClose: () => void;
+  usedInDocument?: SessionAssetResult[];
+  title?: string;
 }) {
   const { pushToast } = useToast();
   const [tab, setTab] = useState<"presets" | "custom" | "upload">("presets");
@@ -534,66 +600,95 @@ export function SessionStampModal({
   const customPreview = renderStampToTransparentPng(customText, customShape, customColor);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-center justify-center md:p-4">
-      <div className="w-full h-[92vh] md:h-auto md:max-w-lg rounded-t-2xl md:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl p-5 flex flex-col gap-4 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Stamp className="h-4 w-4 text-[#4F46E5]" />
-            <h2 className="text-base font-bold">Add Stamp (Session Only)</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close stamp modal"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <SwipeableSheetContainer onClose={onClose}>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Stamp className="h-4 w-4 text-[#4F46E5]" />
+          <h2 className="text-base font-bold">{title}</h2>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close stamp modal"
+          className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center cursor-pointer"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        <div className="grid grid-cols-3 gap-1.5 bg-[var(--bg-subtle)] p-1 rounded-xl text-xs font-semibold">
-          {[
-            ["presets", "Presets", Stamp],
-            ["custom", "Custom", Type],
-            ["upload", "Upload image", UploadCloud],
-          ].map(([id, lbl, Icon]) => {
-            const Ic = Icon as typeof Stamp;
-            return (
-              <button
-                key={id as string}
-                type="button"
-                onClick={() => setTab(id as "presets" | "custom" | "upload")}
-                className={`py-2 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer ${
-                  tab === id ? "bg-[var(--bg-surface)] text-[#4F46E5] shadow-xs" : "text-[var(--text-secondary)]"
-                }`}
-              >
-                <Ic className="h-3.5 w-3.5" />
-                <span>{lbl as string}</span>
-              </button>
-            );
-          })}
-        </div>
+      <div className="grid grid-cols-3 gap-1.5 bg-[var(--bg-subtle)] p-1 rounded-xl text-xs font-semibold">
+        {[
+          ["presets", "Presets", Stamp],
+          ["custom", "Create new", Type],
+          ["upload", "Upload image", UploadCloud],
+        ].map(([id, lbl, Icon]) => {
+          const Ic = Icon as typeof Stamp;
+          return (
+            <button
+              key={id as string}
+              type="button"
+              onClick={() => setTab(id as "presets" | "custom" | "upload")}
+              className={`min-h-[40px] py-1.5 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer ${
+                tab === id ? "bg-[var(--bg-surface)] text-[#4F46E5] shadow-xs" : "text-[var(--text-secondary)]"
+              }`}
+            >
+              <Ic className="h-3.5 w-3.5" />
+              <span>{lbl as string}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        {tab === "presets" && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {PRESET_STAMPS.map((p) => {
-              const preview = renderStampToTransparentPng(p.label, p.shape, p.color);
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => pickPreset(p)}
-                  className="rounded-xl border border-[var(--border-subtle)] hover:border-[#4F46E5] p-2.5 flex flex-col items-center gap-1.5 cursor-pointer"
-                >
-                  <div className="h-16 w-full transparency-checkerboard rounded-lg flex items-center justify-center p-1">
-                    <img src={preview.data_url} alt={p.label} className="max-h-full max-w-full object-contain" />
-                  </div>
-                  <span className="text-xs font-semibold">{p.label}</span>
-                </button>
-              );
-            })}
+      {tab === "presets" && (
+        <div className="space-y-3">
+          {usedInDocument.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Used in this document
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {usedInDocument.map((item, idx) => (
+                  <button
+                    key={`${item.name}-${idx}`}
+                    type="button"
+                    onClick={() => (onSelect ? onSelect(item) : onClose())}
+                    className="rounded-xl border border-[#4F46E5]/40 bg-[#4F46E5]/5 hover:border-[#4F46E5] p-2 flex flex-col items-center gap-1 cursor-pointer"
+                  >
+                    <div className="h-12 w-full transparency-checkerboard rounded-lg flex items-center justify-center p-1">
+                      <img src={item.data_url} alt={item.name} className="max-h-full max-w-full object-contain" />
+                    </div>
+                    <span className="text-[11px] font-semibold truncate w-full text-center">{item.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Presets
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {PRESET_STAMPS.map((p) => {
+                const preview = renderStampToTransparentPng(p.label, p.shape, p.color);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => pickPreset(p)}
+                    className="rounded-xl border border-[var(--border-subtle)] hover:border-[#4F46E5] p-2.5 flex flex-col items-center gap-1.5 cursor-pointer"
+                  >
+                    <div className="h-16 w-full transparency-checkerboard rounded-lg flex items-center justify-center p-1">
+                      <img src={preview.data_url} alt={p.label} className="max-h-full max-w-full object-contain" />
+                    </div>
+                    <span className="text-xs font-semibold">{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        )}
+        </div>
+      )}
 
         {tab === "custom" && (
           <div className="space-y-3">
@@ -650,7 +745,6 @@ export function SessionStampModal({
             />
           </div>
         )}
-      </div>
-    </div>
+    </SwipeableSheetContainer>
   );
 }

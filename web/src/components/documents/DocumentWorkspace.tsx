@@ -1,14 +1,17 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
+  Edit3,
   FileText,
   Lock,
+  MoreVertical,
   Pencil,
   RefreshCw,
   Search,
@@ -20,7 +23,7 @@ import {
 import { apiRequest, ApiError, uploadWithProgress } from "@/lib/api";
 import { formatBytes, formatDate, formatRelativeTime } from "@/lib/utils";
 import { Badge, Button, Card, ErrorState, Input, PageSkeleton } from "@/components/ui/primitives";
-import { useToast } from "@/components/providers";
+import { useToast, useWorkspaceUi } from "@/components/providers";
 import { useAuthStore } from "@/stores/auth-store";
 import { InlineWorkspaceEditor } from "@/components/workspace/InlineWorkspaceEditor";
 
@@ -51,12 +54,23 @@ const PAGE_SIZE = 20;
 
 export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: string | null }) {
   const { pushToast } = useToast();
+  const { setWorkspaceOpen } = useWorkspaceUi();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const ensureGuestSession = useAuthStore((s) => s.ensureGuestSession);
 
   // Active inline workspace document ID (no separate editing route needed)
   const [activeDocId, setActiveDocId] = useState<string | null>(initialDocId);
+  const [menuDocId, setMenuDocId] = useState<string | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{ id: string; title: string } | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [mobileSelectMode, setMobileSelectMode] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setWorkspaceOpen(Boolean(activeDocId));
+    return () => setWorkspaceOpen(false);
+  }, [activeDocId, setWorkspaceOpen]);
 
   // Upload state
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
@@ -220,11 +234,47 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
     try {
       await apiRequest(`/documents/${id}`, { method: "DELETE" });
       setSelectedIds((prev) => prev.filter((x) => x !== id));
+      setMenuDocId(null);
       queryClient.invalidateQueries({ queryKey: ["trash-docs"] });
-      pushToast("Moved to Trash", "info");
+      pushToast("Moved to Trash", "info", {
+        label: "Undo",
+        onClick: async () => {
+          await apiRequest(`/documents/${id}/restore`, { method: "POST" });
+          queryClient.invalidateQueries({ queryKey: ["trash-docs"] });
+          pushToast("Document restored", "success");
+          refetch();
+        },
+      });
       refetch();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : "Delete failed", "error");
+    }
+  };
+
+  const duplicateDoc = async (doc: DocItem) => {
+    setMenuDocId(null);
+    try {
+      await apiRequest(`/documents/${doc.id}/duplicate`, { method: "POST" });
+      pushToast("Document duplicated", "success");
+      refetch();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Duplicate failed", "error");
+    }
+  };
+
+  const submitRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameTarget || !renameTitle.trim()) return;
+    try {
+      await apiRequest(`/documents/${renameTarget.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: renameTitle.trim() }),
+      });
+      setRenameTarget(null);
+      pushToast("Document renamed", "success");
+      refetch();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Rename failed", "error");
     }
   };
 
@@ -312,9 +362,10 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
             title="Upload document"
             aria-label="Upload document"
             onClick={() => inputRef.current?.click()}
-            className="h-8 w-8 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="h-9 px-3 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer"
           >
             <Upload className="h-4 w-4" />
+            <span>Upload</span>
           </button>
         </div>
       </div>
@@ -450,8 +501,137 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
           </Button>
         </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <div className="w-full overflow-x-auto">
+        <Card className="overflow-visible">
+          {/* Mobile Card List (< 768px) with long-press multi-select and labeled actions */}
+          <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+            {docs.map((doc) => {
+              const checked = selectedIds.includes(doc.id);
+              const menuOpen = menuDocId === doc.id;
+              return (
+                <div
+                  key={doc.id}
+                  onPointerDown={() => {
+                    longPressTimerRef.current = window.setTimeout(() => {
+                      setMobileSelectMode(true);
+                      setSelectedIds((prev) => (prev.includes(doc.id) ? prev : [...prev, doc.id]));
+                    }, 500);
+                  }}
+                  onPointerUp={() => {
+                    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                  }}
+                  onPointerLeave={() => {
+                    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                  }}
+                  onClick={() => {
+                    if (mobileSelectMode) {
+                      setSelectedIds((prev) =>
+                        prev.includes(doc.id) ? prev.filter((x) => x !== doc.id) : [...prev, doc.id]
+                      );
+                    } else {
+                      openDocument(doc);
+                    }
+                  }}
+                  className="p-3 space-y-2.5 active:bg-[var(--bg-subtle)]/50 cursor-pointer"
+                >
+                  <div className="flex items-start gap-3">
+                    {mobileSelectMode && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${doc.title}`}
+                        checked={checked}
+                        onChange={() => {}}
+                        className="mt-2 h-5 w-5 accent-[#4F46E5]"
+                      />
+                    )}
+                    <div className="w-10 h-12 rounded border border-[var(--border-subtle)] bg-white overflow-hidden shrink-0 flex items-center justify-center">
+                      {doc.thumbnail_url ? (
+                        <img src={doc.thumbnail_url} alt={doc.title} className="w-full h-full object-cover" />
+                      ) : (
+                        <FileText className="h-4 w-4 text-[var(--text-muted)]" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-sm truncate">
+                        {doc.is_password_protected && <Lock className="inline h-3 w-3 mr-1 text-amber-600" />}
+                        {doc.title}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[var(--text-muted)]">
+                        <Badge variant={doc.status === "signed" || doc.status === "exported" ? "success" : "indigo"}>
+                          {doc.status}
+                        </Badge>
+                        <span>{doc.page_count}p</span>
+                        <span>·</span>
+                        <span>{formatBytes(doc.file_size_bytes)}</span>
+                        <span>·</span>
+                        <span>{formatRelativeTime(doc.updated_at)}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 relative" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => openDocument(doc)}
+                      aria-label={`Edit ${doc.title}`}
+                      className="min-h-[44px] rounded-lg border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[#4F46E5]"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-[#4F46E5]" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickExportDocument(doc)}
+                      aria-label={`Export ${doc.title}`}
+                      className="min-h-[44px] rounded-lg border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[#4F46E5]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMenuDocId(menuOpen ? null : doc.id)}
+                      aria-label={`More actions for ${doc.title}`}
+                      className="min-h-[44px] rounded-lg border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--text-primary)]"
+                    >
+                      <MoreVertical className="h-3.5 w-3.5" />
+                      <span>More</span>
+                    </button>
+                    {menuOpen && (
+                      <div className="absolute right-0 top-12 z-30 w-44 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg p-1.5 space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuDocId(null);
+                            setRenameTarget({ id: doc.id, title: doc.title });
+                            setRenameTitle(doc.title);
+                          }}
+                          className="w-full min-h-[44px] px-2.5 rounded-lg text-left text-xs font-medium flex items-center gap-2 hover:bg-[var(--bg-subtle)]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" /> Rename
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => duplicateDoc(doc)}
+                          className="w-full min-h-[44px] px-2.5 rounded-lg text-left text-xs font-medium flex items-center gap-2 hover:bg-[var(--bg-subtle)]"
+                        >
+                          <Copy className="h-3.5 w-3.5" /> Duplicate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveToTrash(doc.id)}
+                          className="w-full min-h-[44px] px-2.5 rounded-lg text-left text-xs font-medium flex items-center gap-2 text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Move to Trash
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Dense Table (>= 768px) */}
+          <div className="hidden md:block w-full overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -465,16 +645,17 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
                     />
                   </th>
                   <th className="py-2 px-2">Document</th>
-                  <th className="hidden sm:table-cell py-2 px-2">Pages</th>
-                  <th className="hidden md:table-cell py-2 px-2">Size</th>
-                  <th className="hidden sm:table-cell py-2 px-2">Status</th>
-                  <th className="hidden lg:table-cell py-2 px-2">Updated</th>
+                  <th className="py-2 px-2">Pages</th>
+                  <th className="py-2 px-2">Size</th>
+                  <th className="py-2 px-2">Status</th>
+                  <th className="py-2 px-2">Updated</th>
                   <th className="py-2 pl-2 pr-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {docs.map((doc) => {
                   const checked = selectedIds.includes(doc.id);
+                  const menuOpen = menuDocId === doc.id;
                   return (
                     <tr
                       key={doc.id}
@@ -503,36 +684,29 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
                               <FileText className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                             )}
                           </div>
-                          <div className="min-w-0">
-                            <span className="font-semibold text-sm truncate block max-w-[140px] sm:max-w-[260px] lg:max-w-[340px]">
-                              {doc.is_password_protected && <Lock className="inline h-3 w-3 mr-1 text-amber-600" />}
-                              {doc.title}
-                            </span>
-                            <span className="sm:hidden text-[11px] text-[var(--text-muted)] block truncate">
-                              {doc.page_count}p · {formatBytes(doc.file_size_bytes)} · {doc.status}
-                            </span>
-                          </div>
+                          <span className="font-semibold text-sm truncate block max-w-[260px] lg:max-w-[340px]">
+                            {doc.is_password_protected && <Lock className="inline h-3 w-3 mr-1 text-amber-600" />}
+                            {doc.title}
+                          </span>
                         </div>
                       </td>
-                      <td className="hidden sm:table-cell py-1.5 px-2 text-xs text-[var(--text-secondary)]">
-                        {doc.page_count}
-                      </td>
-                      <td className="hidden md:table-cell py-1.5 px-2 text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                      <td className="py-1.5 px-2 text-xs text-[var(--text-secondary)]">{doc.page_count}</td>
+                      <td className="py-1.5 px-2 text-xs text-[var(--text-secondary)] whitespace-nowrap">
                         {formatBytes(doc.file_size_bytes)}
                       </td>
-                      <td className="hidden sm:table-cell py-1.5 px-2 whitespace-nowrap">
+                      <td className="py-1.5 px-2 whitespace-nowrap">
                         <Badge variant={doc.status === "signed" || doc.status === "exported" ? "success" : "indigo"}>
                           {doc.status}
                         </Badge>
                       </td>
                       <td
-                        className="hidden lg:table-cell py-1.5 px-2 text-xs text-[var(--text-muted)] whitespace-nowrap"
+                        className="py-1.5 px-2 text-xs text-[var(--text-muted)] whitespace-nowrap"
                         title={formatDate(doc.updated_at)}
                       >
                         {formatRelativeTime(doc.updated_at)}
                       </td>
                       <td className="py-1.5 pl-2 pr-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1 relative">
                           <button
                             type="button"
                             title="Edit document"
@@ -553,13 +727,42 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
                           </button>
                           <button
                             type="button"
-                            title="Move to Trash"
-                            aria-label={`Move ${doc.title} to Trash`}
-                            onClick={() => moveToTrash(doc.id)}
-                            className="h-8 w-8 rounded-lg border border-[var(--border-subtle)] inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[#DC2626] hover:border-[#DC2626] cursor-pointer"
+                            title="More actions"
+                            aria-label={`More actions for ${doc.title}`}
+                            onClick={() => setMenuDocId(menuOpen ? null : doc.id)}
+                            className="h-8 w-8 rounded-lg border border-[var(--border-subtle)] inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[#4F46E5] hover:border-[#4F46E5] cursor-pointer"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <MoreVertical className="h-3.5 w-3.5" />
                           </button>
+                          {menuOpen && (
+                            <div className="absolute right-0 top-9 z-30 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg p-1 text-left">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuDocId(null);
+                                  setRenameTarget({ id: doc.id, title: doc.title });
+                                  setRenameTitle(doc.title);
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 hover:bg-[var(--bg-subtle)] cursor-pointer"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" /> Rename
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => duplicateDoc(doc)}
+                                className="w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 hover:bg-[var(--bg-subtle)] cursor-pointer"
+                              >
+                                <Copy className="h-3.5 w-3.5" /> Duplicate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveToTrash(doc.id)}
+                                className="w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Move to Trash
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -597,6 +800,33 @@ export function DocumentWorkspace({ initialDocId = null }: { initialDocId?: stri
             </div>
           )}
         </Card>
+      )}
+
+      {/* Rename Modal */}
+      {renameTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <Card className="w-full max-w-sm p-5 space-y-4">
+            <h2 className="text-base font-bold flex items-center gap-2">
+              <Edit3 className="h-4 w-4 text-[#4F46E5]" /> Rename Document
+            </h2>
+            <form onSubmit={submitRename} className="space-y-3">
+              <Input
+                label="Document name"
+                required
+                value={renameTitle}
+                onChange={(e) => setRenameTitle(e.target.value)}
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" type="button" onClick={() => setRenameTarget(null)}>
+                  Cancel
+                </Button>
+                <Button size="sm" type="submit">
+                  Save Name
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
       )}
 
       {/* Password Unlock Prompt */}
