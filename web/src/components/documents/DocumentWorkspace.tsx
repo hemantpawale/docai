@@ -128,10 +128,11 @@ export function DocumentWorkspace() {
 
   const enqueueFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
     if (!useAuthStore.getState().user) {
       await ensureGuestSession();
     }
-    const added: UploadItem[] = Array.from(fileList).map((file) => ({
+    const added: UploadItem[] = files.map((file) => ({
       id: Math.random().toString(36).slice(2),
       file,
       progress: 0,
