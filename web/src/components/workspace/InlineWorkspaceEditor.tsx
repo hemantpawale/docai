@@ -1081,20 +1081,38 @@ export function InlineWorkspaceEditor({
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {recentDocs.slice(0, 6).map((rd) => (
-                      <button
+                      <div
                         key={rd.id}
-                        type="button"
-                        onClick={() => onSwitchDocument?.(rd.id)}
-                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#4F46E5] p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer"
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#4F46E5] p-2 flex items-center justify-between gap-2"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => onSwitchDocument?.(rd.id)}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer py-0.5 pl-0.5"
+                        >
                           <FileText className="h-4 w-4 text-[#4F46E5] shrink-0" />
                           <span className="text-xs font-semibold truncate">{rd.title}</span>
+                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Badge variant={rd.status === "signed" || rd.status === "exported" ? "success" : "indigo"}>
+                            {rd.status}
+                          </Badge>
+                          {onTrashDocument && (
+                            <button
+                              type="button"
+                              title="Delete document"
+                              aria-label={`Delete ${rd.title}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onTrashDocument(rd.id);
+                              }}
+                              className="min-h-[32px] min-w-[32px] rounded-lg text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
-                        <Badge variant={rd.status === "signed" || rd.status === "exported" ? "success" : "indigo"}>
-                          {rd.status}
-                        </Badge>
-                      </button>
+                      </div>
                     ))}
                   </div>
                 </div>

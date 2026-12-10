@@ -289,9 +289,9 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     await page.getByRole("button", { name: "Close Workspace" }).click();
     await expect(page.getByRole("heading", { name: /Upload Document to Start/i })).toBeVisible();
 
-    // Clean up mobile-doc via Recent Documents drawer
-    await page.getByRole("button", { name: "Recent Documents" }).click();
-    await page.getByTitle("Move to Trash").first().click();
+    // Clean up mobile-doc directly via the Delete button on the recent document card
+    await page.getByRole("button", { name: "Delete mobile-doc" }).click();
+    await expect(page.getByRole("button", { name: "Delete mobile-doc" })).toBeHidden();
   });
 
   test("SignuDoc integration: Send Signing Links -> accountless /sign/[token] -> /verify sealed PDF", async ({
