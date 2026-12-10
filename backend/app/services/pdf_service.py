@@ -205,11 +205,12 @@ def inspect_and_prepare_pdf(
             raise AppError("PDF_PAGE_LIMIT", f"PDF exceeds maximum supported page count ({max_pages}).", 422)
 
         sig_fields: List[Dict[str, Any]] = []
-        for page_idx in range(doc.page_count):
-            page = doc[page_idx]
-            for w in page.widgets() or []:
-                if w.field_type == fitz.PDF_WIDGET_TYPE_SIGNATURE:
-                    sig_fields.append({"page_index": page_idx, "field_name": w.field_name or "Signature", "is_signed": bool(w.is_signed)})
+        if doc.is_form_pdf:
+            for page_idx in range(doc.page_count):
+                page = doc[page_idx]
+                for w in page.widgets() or []:
+                    if w.field_type == fitz.PDF_WIDGET_TYPE_SIGNATURE:
+                        sig_fields.append({"page_index": page_idx, "field_name": w.field_name or "Signature", "is_signed": bool(w.is_signed)})
 
         # Also check raw PDF AcroForm /ByteRange signature dictionary markers
         has_byterange = b"/ByteRange" in pdf_bytes and b"/FT" in pdf_bytes
@@ -231,8 +232,11 @@ def inspect_and_prepare_pdf(
         for page_idx in range(doc.page_count):
             page = doc[page_idx]
             rect = page.rect  # Visual rotated & cropped dimensions in PDF points
-            pix = page.get_pixmap(matrix=fitz.Matrix(0.35, 0.35), alpha=False)
-            thumb_bytes = pix.tobytes("png")
+            # Only render page 0 thumbnail eagerly at upload time; pages > 0 render on-demand for fast upload.
+            thumb_bytes = None
+            if page_idx == 0:
+                pix = page.get_pixmap(matrix=fitz.Matrix(0.3, 0.3), alpha=False)
+                thumb_bytes = pix.tobytes("png")
             pages_meta.append(
                 {
                     "page_index": page_idx,
@@ -241,7 +245,7 @@ def inspect_and_prepare_pdf(
                     "rotation": int(page.rotation or 0),
                     "crop_box": [float(page.cropbox.x0), float(page.cropbox.y0), float(page.cropbox.x1), float(page.cropbox.y1)],
                     "media_box": [float(page.mediabox.x0), float(page.mediabox.y0), float(page.mediabox.x1), float(page.mediabox.y1)],
-                    "extracted_text": page.get_text("text") or "",
+                    "extracted_text": "",
                     "thumbnail_bytes": thumb_bytes,
                 }
             )

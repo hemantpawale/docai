@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
@@ -271,19 +272,22 @@ async def upload_documents(
 
         orig_key = f"documents/{user.id}/{doc.id}/original/{meta.filename}"
         pdf_key = f"documents/{user.id}/{doc.id}/working.pdf"
-        storage.put_bytes(orig_key, raw_bytes, content_type=meta.mime_type)
-        storage.put_bytes(pdf_key, prepared_pdf, content_type="application/pdf")
-
-        doc.original_storage_key = orig_key
-        doc.pdf_storage_key = pdf_key
+        v1_key = f"documents/{user.id}/{doc.id}/versions/v1_initial.pdf"
 
         first_thumb_key = None
+        upload_tasks: list[tuple[str, bytes, str]] = [
+            (orig_key, raw_bytes, meta.mime_type),
+            (pdf_key, prepared_pdf, "application/pdf"),
+            (v1_key, prepared_pdf, "application/pdf"),
+        ]
+
         for p in pages_meta:
             p_idx = p["page_index"]
-            t_key = f"documents/{user.id}/{doc.id}/thumbs/page_{p_idx}.png"
-            storage.put_bytes(t_key, p["thumbnail_bytes"], content_type="image/png")
-            if p_idx == 0:
+            t_key = None
+            if p_idx == 0 and p.get("thumbnail_bytes"):
+                t_key = f"documents/{user.id}/{doc.id}/thumbs/page_{p_idx}.png"
                 first_thumb_key = t_key
+                upload_tasks.append((t_key, p["thumbnail_bytes"], "image/png"))
             db.add(
                 DocumentPage(
                     document_id=doc.id,
@@ -298,11 +302,14 @@ async def upload_documents(
                 )
             )
 
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda args: storage.put_bytes(args[0], args[1], content_type=args[2]), upload_tasks))
+
+        doc.original_storage_key = orig_key
+        doc.pdf_storage_key = pdf_key
         doc.thumbnail_key = first_thumb_key
 
         # Record initial baseline version (never overwriting original)
-        v1_key = f"documents/{user.id}/{doc.id}/versions/v1_initial.pdf"
-        storage.put_bytes(v1_key, prepared_pdf, content_type="application/pdf")
         db.add(
             DocumentVersion(
                 document_id=doc.id,
@@ -362,7 +369,7 @@ def get_document_detail(doc_id: str, user: User = Depends(get_current_user), db:
                 "rotation": p.rotation,
                 "crop_box": p.crop_box,
                 "media_box": p.media_box,
-                "thumbnail_url": storage.generate_signed_url(p.thumbnail_key) if p.thumbnail_key else None,
+                "thumbnail_url": storage.generate_signed_url(p.thumbnail_key) if p.thumbnail_key else f"/api/v1/documents/{doc.id}/pages/{p.page_index}/image?dpi=72",
             }
             for p in pages
         ],

@@ -200,6 +200,12 @@ export function InlineWorkspaceEditor({
   const multiTouchActiveRef = useRef(false);
 
   useEffect(() => {
+    if (!useAuthStore.getState().user) {
+      useAuthStore.getState().ensureGuestSession().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
     const el = viewerRef.current;
     if (!el) return;
     const update = () => {
