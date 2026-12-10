@@ -769,7 +769,7 @@ export function InlineWorkspaceEditor({
     <div className="flex flex-col h-[calc(100dvh-3.5rem)] md:h-[calc(100vh-4.75rem)] md:rounded-xl md:border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden relative">
       {/* Top Workspace Bar */}
       <div className="h-12 px-2 sm:px-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs shrink-0">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className="flex flex-1 items-center gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
           {doc && (
             <button
               type="button"
@@ -821,20 +821,41 @@ export function InlineWorkspaceEditor({
                     setRenamingTitle(true);
                   }}
                   title="Tap to rename document"
-                  className="font-semibold truncate max-w-[110px] sm:max-w-[260px] text-left hover:text-[#4F46E5] cursor-pointer"
+                  className="font-semibold truncate max-w-[85px] sm:max-w-[260px] text-left hover:text-[#4F46E5] cursor-pointer"
                 >
                   {doc.title}
                 </button>
               )}
-              <Badge variant={store.saveStatus === "saved" ? "success" : "warning"}>
-                {store.saveStatus === "saving"
-                  ? "Saving..."
-                  : store.saveStatus === "saved"
-                  ? savedTimeLabel
-                    ? `Saved ${savedTimeLabel}`
-                    : "Saved"
-                  : "Unsaved changes"}
-              </Badge>
+              <span
+                title={
+                  store.saveStatus === "saving"
+                    ? "Saving..."
+                    : store.saveStatus === "saved"
+                    ? "Saved"
+                    : "Unsaved changes"
+                }
+                aria-label={
+                  store.saveStatus === "saving"
+                    ? "Saving"
+                    : store.saveStatus === "saved"
+                    ? "Saved"
+                    : "Unsaved changes"
+                }
+                className={`sm:hidden h-2.5 w-2.5 rounded-full shrink-0 ${
+                  store.saveStatus === "saved" ? "bg-[#16A34A]" : "bg-[#EA580C]"
+                }`}
+              />
+              <span className="hidden sm:inline-flex shrink-0">
+                <Badge variant={store.saveStatus === "saved" ? "success" : "warning"}>
+                  {store.saveStatus === "saving"
+                    ? "Saving..."
+                    : store.saveStatus === "saved"
+                    ? savedTimeLabel
+                      ? `Saved ${savedTimeLabel}`
+                      : "Saved"
+                    : "Unsaved changes"}
+                </Badge>
+              </span>
             </>
           ) : (
             <span className="font-semibold text-[var(--text-secondary)] truncate">
@@ -1235,9 +1256,12 @@ export function InlineWorkspaceEditor({
                                   store.applyElementToAllPages(el.id, doc.pages.length);
                                   pushToast(`Applied to all ${doc.pages.length} pages`, "success");
                                 }}
-                                className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg hover:bg-[var(--bg-subtle)] flex items-center justify-center text-[#4F46E5] cursor-pointer"
+                                className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] px-2 sm:px-0 rounded-lg hover:bg-[var(--bg-subtle)] inline-flex items-center justify-center gap-1 text-[#4F46E5] shrink-0 cursor-pointer"
                               >
-                                <Layers className="h-3.5 w-3.5" />
+                                <Layers className="h-3.5 w-3.5 shrink-0" />
+                                <span className="sm:hidden text-[11px] font-semibold whitespace-nowrap">
+                                  All pages
+                                </span>
                               </button>
                             )}
                             <button
@@ -1520,6 +1544,16 @@ export function InlineWorkspaceEditor({
                 { icon: RotateCw, label: "Rotate", disabled: !doc, onClick: () => setPageRotOffset((r) => (r + 90) % 360) },
                 { icon: Undo2, label: "Undo", disabled: !doc || store.past.length === 0, onClick: () => store.undo() },
                 { icon: Redo2, label: "Redo", disabled: !doc || store.future.length === 0, onClick: () => store.redo() },
+                {
+                  icon: Layers,
+                  label: "All Pages",
+                  disabled: !doc || !selectedEl || doc.pages.length <= 1,
+                  onClick: () => {
+                    if (!selectedEl || !doc) return;
+                    store.applyElementToAllPages(selectedEl.id, doc.pages.length);
+                    pushToast(`Applied to all ${doc.pages.length} pages`, "success");
+                  },
+                },
                 { icon: Layers, label: `Items (${store.elements.length})`, disabled: !doc, onClick: () => setMobileItemsOpen(true) },
                 { icon: Save, label: "Save", disabled: !doc, onClick: () => persistElements() },
                 { icon: Send, label: "Send", disabled: !doc, onClick: () => { setSentLinks([]); setShowSendModal(true); } },

@@ -267,7 +267,20 @@ test.describe("DocSign Single-Screen App & Cross-Viewport Verification", () => {
     });
     await expect(page.getByText(/Tap anywhere on a page to place/i).first()).toBeVisible({ timeout: 15000 });
     await page.getByTestId("pdf-page-0").click({ position: { x: 140, y: 200 } });
+
+    // Verify top bar status indicator never overlaps Upload Document on 360px mobile
+    const statusBox = await page.getByLabel("Unsaved changes").boundingBox();
+    const uploadBox = await page.getByRole("button", { name: "Upload Document" }).boundingBox();
+    expect(statusBox && uploadBox && statusBox.x + statusBox.width <= uploadBox.x).toBe(true);
+
+    // Verify mobile "All pages" action is visible on selected stamp and applies to both pages
+    const mobileApplyAll = page.getByRole("button", { name: "Apply to all pages" });
+    await expect(mobileApplyAll).toBeVisible();
+    await mobileApplyAll.click();
+    await expect(page.locator('[data-testid^="editor-element-"]')).toHaveCount(2);
+
     await wsTools.getByRole("button", { name: "More tools" }).click();
+    await expect(page.getByLabel("More workspace tools").getByRole("button", { name: "All Pages" })).toBeVisible();
     await page.getByLabel("More workspace tools").getByRole("button", { name: /Items \(/i }).click();
     await expect(page.getByRole("heading", { name: /Items on this page/i })).toBeVisible();
     await page.getByRole("button", { name: "Close items list" }).click();
